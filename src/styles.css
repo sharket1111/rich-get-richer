@@ -972,7 +972,7 @@ h3 {
 /* ───────── 3D 도시 ───────── */
 .city3d-wrap {
   position: relative;
-  height: clamp(420px, 64vh, 760px);
+  height: clamp(360px, calc(100vh - 340px), 760px); /* 아래 손패 자리를 남김 */
   border-radius: 10px;
   overflow: hidden;
   background: #9cc9ee;
@@ -1212,4 +1212,426 @@ h3 {
 }
 .sidebar {
   overflow-y: auto;
+}
+
+/* ───────── ⏯️ 시간 조작 ───────── */
+.time-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+}
+.tc-btn {
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  min-width: 38px;
+}
+.tc-btn.active {
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+.tc-btn.tc-paused {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.tc-status {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.year-progress {
+  height: 3px;
+  background: var(--surface-3);
+  border-radius: 2px;
+  overflow: hidden;
+  margin: 2px 0;
+}
+.year-progress i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s linear;
+}
+.settings-btn {
+  background: transparent;
+  border: 0;
+  padding: 8px 10px;
+  font-size: 1rem;
+}
+
+/* ───────── 🃏 카드 ───────── */
+.pcard {
+  --cat: #888;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 132px;
+  height: 190px;
+  padding: 8px 8px 10px;
+  border-radius: 12px;
+  border: 2px solid color-mix(in srgb, var(--cat) 70%, #fff 0%);
+  background: linear-gradient(170deg, color-mix(in srgb, var(--cat) 28%, #1d2130) 0%, #1a1d27 55%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: var(--text-primary);
+  text-align: center;
+  font: inherit;
+  overflow: hidden;
+}
+button.pcard {
+  cursor: pointer;
+}
+.pcard-top {
+  align-self: stretch;
+  display: flex;
+  justify-content: flex-start;
+}
+.pcard-cat {
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--cat);
+  color: #fff;
+}
+.pcard-art {
+  font-size: 2.3rem;
+  line-height: 1.1;
+  margin-top: 2px;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.4));
+}
+.pcard-name {
+  font-weight: 900;
+  font-size: 0.82rem;
+  line-height: 1.2;
+}
+.pcard-desc {
+  font-size: 0.64rem;
+  color: var(--text-secondary);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pcard-params {
+  margin-top: auto;
+  display: grid;
+  gap: 1px;
+  font-size: 0.62rem;
+  color: var(--text-secondary);
+  width: 100%;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.15);
+}
+.pcard-params b {
+  color: var(--accent);
+}
+.pcard-sm {
+  width: 96px;
+  height: 128px;
+  padding: 6px;
+}
+.pcard-sm .pcard-art {
+  font-size: 1.6rem;
+}
+.pcard-sm .pcard-name {
+  font-size: 0.7rem;
+}
+.pcard-sm .pcard-cat {
+  font-size: 0.55rem;
+}
+.pcard-sm .pcard-params {
+  font-size: 0.56rem;
+}
+.pcard-lg {
+  width: 210px;
+  height: 300px;
+  padding: 12px;
+}
+.pcard-lg .pcard-art {
+  font-size: 4rem;
+  margin: 10px 0 6px;
+}
+.pcard-lg .pcard-name {
+  font-size: 1.1rem;
+}
+.pcard-lg .pcard-desc {
+  font-size: 0.78rem;
+}
+.pcard-lg .pcard-params {
+  font-size: 0.78rem;
+}
+.pcard-dim {
+  filter: grayscale(0.7) brightness(0.75);
+}
+
+/* 손패 */
+.hand-dock {
+  position: fixed;
+  left: 18px;
+  right: calc(360px + 34px);
+  bottom: 0;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.hand-info {
+  pointer-events: auto;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: rgba(14, 16, 22, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 6px 4px 12px;
+  margin-bottom: 6px;
+}
+.btn-mini {
+  background: var(--surface-3);
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.btn-mini:disabled {
+  opacity: 0.4;
+}
+.hand {
+  display: flex;
+  justify-content: center;
+  height: 120px; /* 카드 아랫부분은 화면 밖으로 살짝 숨김 */
+}
+.hand-slot {
+  pointer-events: auto;
+  margin: 0 -14px;
+  transform: translateY(var(--lift)) rotate(var(--angle));
+  transform-origin: 50% 120%;
+  transition: transform 0.18s ease-out;
+}
+.hand-slot:hover,
+.hand-slot:focus-within {
+  transform: translateY(-80px) rotate(0deg) scale(1.12);
+  z-index: 50 !important;
+}
+.hand-empty {
+  pointer-events: auto;
+  align-self: flex-start;
+  background: rgba(14, 16, 22, 0.85);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.layout {
+  padding-bottom: 140px; /* 손패에 가려지지 않게 */
+}
+
+/* 시행 중인 정책 */
+.active-panel {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+.active-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.active-head h2 {
+  font-size: 1rem;
+}
+.active-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  justify-items: center;
+}
+.active-item {
+  position: relative;
+}
+.active-item .tag {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  margin: 0;
+}
+.tag-mod {
+  background: #338ced;
+  color: #fff;
+}
+.active-empty {
+  margin: 0;
+}
+.small {
+  font-size: 0.8rem;
+}
+.center {
+  text-align: center;
+}
+
+/* 카드 상세 */
+.card-modal {
+  width: min(720px, 100%);
+}
+.card-modal-body {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+.card-modal-side {
+  flex: 1;
+  min-width: 0;
+}
+.card-modal-side h2 {
+  margin-top: 0;
+}
+.param-list {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0;
+}
+.param-row {
+  display: grid;
+  gap: 6px;
+}
+.param-label {
+  font-size: 0.9rem;
+  display: flex;
+  justify-content: space-between;
+}
+.param-label b {
+  color: var(--accent);
+  font-size: 1.05rem;
+}
+.param-row input[type='range'],
+.setting-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.param-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+.card-cost {
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  margin-bottom: 10px;
+}
+.card-cost em {
+  font-style: normal;
+  font-weight: 700;
+}
+.policy-detail.big {
+  padding: 0;
+  font-size: 0.84rem;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.btn-danger {
+  background: transparent;
+  border: 1px solid var(--bad);
+  color: var(--bad);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-weight: 700;
+}
+.btn-danger:disabled {
+  opacity: 0.4;
+}
+@media (max-width: 640px) {
+  .card-modal-body {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+
+/* ───────── ⚙️ 설정 ───────── */
+.settings-list {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0;
+}
+.setting-row {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 70px;
+  gap: 12px;
+  align-items: center;
+}
+.setting-row.check {
+  grid-template-columns: 1fr auto;
+}
+.setting-row.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.setting-label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.setting-label small {
+  font-weight: 400;
+}
+.setting-value {
+  text-align: right;
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+.settings-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  margin-bottom: 14px;
+}
+.settings-keys b {
+  color: var(--text-primary);
+}
+
+@media (max-width: 980px) {
+  .hand-dock {
+    right: 18px;
+  }
+}
+@media (max-width: 640px) {
+  .pcard {
+    width: 104px;
+    height: 160px;
+  }
+  .hand {
+    height: 100px;
+  }
+  .setting-row {
+    grid-template-columns: 1fr;
+  }
 }

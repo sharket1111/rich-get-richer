@@ -5,7 +5,7 @@ export default function EventCard({ eventId, year }) {
   const ev = EVENT_MAP[eventId];
   return (
     <div className="event-card">
-      <div className="event-kicker">📰 {START_YEAR + year}년 전망</div>
+      <div className="event-kicker">📰 {START_YEAR + Math.min(year, 9)}년 올해의 상황</div>
       <div className="event-title">
         <span className="event-emoji">{ev.emoji}</span> {ev.title}
       </div>

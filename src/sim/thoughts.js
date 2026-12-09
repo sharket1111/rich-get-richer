@@ -47,12 +47,13 @@ export function citizenThought(c, ctx, tick = 0) {
 // 게임 상태에서 생각 계산용 공통 정보 만들기
 export function thoughtContext(game, world) {
   const ws = game.citizens.map((c) => c.wealth).sort((a, b) => b - a);
+  const live = game.live ?? game.history[game.history.length - 1];
   return {
     policies: new Set(game.activePolicies),
-    eventId: game.lastReport?.eventId ?? game.eventId,
-    sectorGrowth: game.lastReport?.sectorGrowth ?? {},
-    houseGrowth: game.lastReport?.houseGrowth ?? 0,
-    debtRatio: game.history[game.history.length - 1].debtRatio,
+    eventId: game.eventId,
+    sectorGrowth: game.sectorGrowth ?? game.lastReport?.sectorGrowth ?? {},
+    houseGrowth: game.houseGrowth ?? 0,
+    debtRatio: live.debtRatio,
     richCut: ws[Math.floor(ws.length * 0.1)] ?? Infinity,
     zoneOf: (c) => world.lots[c.lot]?.zone ?? 'city',
   };

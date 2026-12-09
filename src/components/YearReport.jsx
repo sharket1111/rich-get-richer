@@ -1,5 +1,5 @@
 import { EVENT_MAP } from '../sim/events.js';
-import { POLICY_MAP } from '../sim/policies.js';
+import { POLICY_MAP, formatParam } from '../sim/policies.js';
 import { formatMoney, formatPct } from '../sim/stats.js';
 
 // 1년이 끝난 뒤 보여주는 결과 보고서
@@ -48,6 +48,9 @@ export default function YearReport({ report, nextEventId, onClose }) {
             report.policies.map((id) => (
               <span key={id} className="chip static">
                 {POLICY_MAP[id].emoji} {POLICY_MAP[id].name}
+                {report.policyParams?.[id] && (
+                  <small className="muted"> ({POLICY_MAP[id].params.map((pr) => formatParam(pr, report.policyParams[id][pr.key])).join(', ')})</small>
+                )}
               </span>
             ))
           )}
@@ -84,6 +87,7 @@ export default function YearReport({ report, nextEventId, onClose }) {
         <div className="report-next">
           <span>다음 해 전망:</span> {next.emoji} <b>{next.title}</b>
         </div>
+        <p className="muted small">🃏 새 손패 5장을 뽑았어요. 확인하면 일시정지 상태로 넘어가니까, 카드를 고르고 ▶를 눌러주세요!</p>
         <button className="btn-primary" onClick={onClose} autoFocus>
           확인했어요 👍
         </button>

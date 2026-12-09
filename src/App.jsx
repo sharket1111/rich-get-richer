@@ -1,66 +1,155 @@
-import { useCallback, useEffect, useState } from 'react';
-import { createGame, advanceYear, togglePolicy } from './sim/engine.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createGame, advanceMonth, playCard, repealPolicy, updatePolicyParams, rerollHand } from './sim/engine.js';
+import { useSettings } from './settings.js';
 import IntroScreen from './components/IntroScreen.jsx';
 import TopBar from './components/TopBar.jsx';
 import City3D from './components/City3D.jsx';
 import VoicePanel from './components/VoicePanel.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
-import PolicyPanel from './components/PolicyPanel.jsx';
 import EventCard from './components/EventCard.jsx';
+import ActivePolicies from './components/ActivePolicies.jsx';
+import CardHand from './components/CardHand.jsx';
+import PolicyCardModal from './components/PolicyCardModal.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
 import YearReport from './components/YearReport.jsx';
 import EndScreen from './components/EndScreen.jsx';
 
 // 전시용: 아무도 안 만지고 이 시간이 지나면 처음 화면으로 돌아감
 const IDLE_RESET_MS = 3 * 60 * 1000;
+export const SPEEDS = [1, 2, 4];
 
 export default function App() {
   const [screen, setScreen] = useState('intro'); // intro | game
   const [game, setGame] = useState(null);
   const [tab, setTab] = useState('city'); // city | stats
   const [showReport, setShowReport] = useState(false);
+  const [openCard, setOpenCard] = useState(null); // { id, from }
+  const [showSettings, setShowSettings] = useState(false);
+  const [paused, setPaused] = useState(true);
+  const [speed, setSpeed] = useState(1);
+  const [settings, setSettings] = useSettings();
+  const lastYear = useRef(0);
 
   const start = (seedInput = '') => {
-    setGame(createGame(seedInput));
+    const g = createGame(seedInput);
+    lastYear.current = 0;
+    setGame(g);
     setTab('city');
     setShowReport(false);
+    setOpenCard(null);
+    setPaused(true); // 첫 해는 카드를 고를 시간을 주기 위해 멈춘 상태로 시작
     setScreen('game');
+    window.scrollTo(0, 0); // 시작 화면에서 스크롤한 위치가 남지 않게
   };
 
-  const nextYear = () => {
-    setGame((g) => advanceYear(g));
-    setShowReport(true);
-  };
+  const ended = game?.status !== 'playing';
+  // 창이 열려 있으면 시간이 멈춤
+  const modalOpen = showReport || !!openCard || showSettings;
+  const running = screen === 'game' && game && !paused && !modalOpen && !ended;
+
+  // ⏱️ 실시간 진행: 1달씩
+  useEffect(() => {
+    if (!running) return undefined;
+    const monthMs = (settings.yearSeconds * 1000) / 12 / speed;
+    const timer = setInterval(() => setGame((g) => advanceMonth(g)), monthMs);
+    return () => clearInterval(timer);
+  }, [running, speed, settings.yearSeconds]);
+
+  // 해가 바뀌면 결과 보고서 띄우고 일시정지
+  useEffect(() => {
+    if (!game) return;
+    if (game.year > lastYear.current) {
+      lastYear.current = game.year;
+      if (game.status === 'playing') setShowReport(true);
+    }
+  }, [game]);
+
+  // ⌨️ 단축키: Space 일시정지, 1/2/3 배속
+  useEffect(() => {
+    if (screen !== 'game') return undefined;
+    const onKey = (e) => {
+      // 슬라이더·입력칸을 조작 중일 때는 단축키 무시
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        setPaused((p) => !p);
+      } else if (['1', '2', '3'].includes(e.key)) {
+        setSpeed(SPEEDS[Number(e.key) - 1]);
+        setPaused(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [screen]);
 
   const goHome = useCallback(() => setScreen('intro'), []);
   useIdleReset(screen === 'game', goHome);
 
   if (screen === 'intro' || !game) return <IntroScreen onStart={start} />;
 
-  const ended = game.status !== 'playing';
-
   return (
     <div className="app">
-      <TopBar game={game} tab={tab} onTab={setTab} />
+      <TopBar
+        game={game}
+        tab={tab}
+        onTab={setTab}
+        paused={paused || modalOpen}
+        speed={speed}
+        onPause={() => setPaused((p) => !p)}
+        onSpeed={(s) => {
+          setSpeed(s);
+          setPaused(false);
+        }}
+        onSettings={() => setShowSettings(true)}
+      />
       <main className="layout">
         <section className="main-view">
           {/* 3D 도시는 탭을 바꿔도 다시 만들지 않도록 숨기기만 함 */}
           <div hidden={tab !== 'city'}>
-            <City3D game={game} />
+            <City3D game={game} settings={settings} speed={speed} paused={paused || modalOpen} />
           </div>
           {tab === 'stats' && <StatsPanel game={game} />}
         </section>
         <aside className="sidebar">
           <EventCard eventId={game.eventId} year={game.year} />
           <VoicePanel game={game} />
-          <PolicyPanel game={game} onToggle={(id) => setGame((g) => togglePolicy(g, id))} />
-          <button className="btn-primary next-year" onClick={nextYear} disabled={ended}>
-            ▶ 1년 진행하기
-          </button>
+          <ActivePolicies game={game} onOpen={(id, from) => setOpenCard({ id, from })} />
         </aside>
       </main>
 
+      {!ended && <CardHand game={game} onOpen={(id, from) => setOpenCard({ id, from })} onReroll={() => setGame((g) => rerollHand(g))} />}
+
+      {openCard && (
+        <PolicyCardModal
+          key={openCard.id}
+          game={game}
+          id={openCard.id}
+          from={openCard.from}
+          onClose={() => setOpenCard(null)}
+          onPlay={(id, params) => {
+            setGame((g) => playCard(g, id, params));
+            setOpenCard(null);
+          }}
+          onUpdate={(id, params) => {
+            setGame((g) => updatePolicyParams(g, id, params));
+            setOpenCard(null);
+          }}
+          onRepeal={(id) => {
+            setGame((g) => repealPolicy(g, id));
+            setOpenCard(null);
+          }}
+        />
+      )}
+      {showSettings && <SettingsModal settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
       {showReport && game.lastReport && !ended && (
-        <YearReport report={game.lastReport} nextEventId={game.eventId} onClose={() => setShowReport(false)} />
+        <YearReport
+          report={game.lastReport}
+          nextEventId={game.eventId}
+          onClose={() => {
+            setShowReport(false);
+            setPaused(true); // 새 손패를 볼 시간을 줌
+          }}
+        />
       )}
       {ended && <EndScreen game={game} onRestart={() => start(game.seedInput)} onNewWorld={() => start('')} onHome={goHome} />}
     </div>

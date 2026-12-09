@@ -6,6 +6,21 @@ import { HOUSING_TIERS, SECTORS, housingTier } from '../sim/sectors.js';
 import { citizenThought, thoughtContext } from '../sim/thoughts.js';
 import { POLICY_MAP } from '../sim/policies.js';
 import { formatMoney } from '../sim/stats.js';
+import {
+  unitBox,
+  unitCylinder,
+  unitRoof,
+  unitCone,
+  PART_TYPES,
+  buildingParts,
+  designVariant,
+  makeWindowMaterial,
+  DESIGN_NAMES,
+  PERSON_PARTS,
+  personColors,
+  partMatrix,
+  personBase,
+} from './three/models.js';
 
 // 🎥 3D 도시
 // 조작: 왼쪽 드래그 = 이동, 오른쪽 드래그 = 회전, 휠 = 줌, WASD/방향키 = 이동, Q/E = 회전
@@ -13,19 +28,19 @@ import { formatMoney } from '../sim/stats.js';
 const N = WORLD_SIZE;
 const HALF = N / 2;
 const MAX_CITIZENS = 1000;
-const MAX_BUBBLES = 7;
+const MAX_BUBBLES = 12;
 
 // 타일 좌표 → 3D 좌표
 const wx = (x) => x - HALF + 0.5;
 const wz = (z) => z - HALF + 0.5;
 
-// 건물 등급별 모양: 색, 바닥 크기, 높이
+// 건물 등급별: 범례 색, 바닥 크기, 기본 높이
 const TIER_LOOK = [
-  { color: '#7a7f8c', size: 0.42, h: 0.35, windows: 0 }, // 고시원·반지하
-  { color: '#d9b48a', size: 0.62, h: 0.9, windows: 0.5 }, // 빌라
-  { color: '#b4cdee', size: 0.74, h: 2.2, windows: 1 }, // 아파트
-  { color: '#5d9cf0', size: 0.8, h: 4.6, windows: 1 }, // 고급 아파트
-  { color: '#ffd15c', size: 0.86, h: 9, windows: 1 }, // 펜트하우스
+  { color: '#6d717c', size: 0.5, h: 0.4 }, // 고시원·반지하
+  { color: '#e2c29c', size: 0.66, h: 0.95 }, // 빌라
+  { color: '#b4cdee', size: 0.76, h: 2.3 }, // 아파트
+  { color: '#5d9cf0', size: 0.82, h: 4.6 }, // 고급 아파트
+  { color: '#ffd15c', size: 0.86, h: 9 }, // 펜트하우스
 ];
 
 // 직업별 사람 색 (그래프 팔레트와 같은 순서)
@@ -64,7 +79,7 @@ function buildingHeight(wealth) {
   return base + (next - base) * 0.55 * t;
 }
 
-export default function City3D({ game }) {
+export default function City3D({ game, settings, speed = 1, paused = false }) {
   const world = useMemo(() => getWorld(game.seed), [game.seed]);
   const mountRef = useRef(null);
   const bubbleLayerRef = useRef(null);
@@ -91,12 +106,12 @@ export default function City3D({ game }) {
   }, [game, world]);
 
   useEffect(() => {
-    engineRef.current?.setOptions({ focusSector, autoRotate, showBubbles });
-  }, [focusSector, autoRotate, showBubbles, world]);
+    engineRef.current?.setOptions({ focusSector, autoRotate, showBubbles, timeScale: paused ? 0 : Math.min(speed, 2.5), ...settings });
+  }, [focusSector, autoRotate, showBubbles, world, settings, speed, paused]);
 
   const byId = useMemo(() => new Map(game.citizens.map((c) => [c.id, c])), [game.citizens]);
   const hovered = hover ? byId.get(hover.id) : null;
-  const now = game.history[game.history.length - 1];
+  const now = game.live ?? game.history[game.history.length - 1];
   const tierCounts = now.tierCounts;
   const pop = game.citizens.length;
   const rural = Math.round(now.ruralShare * pop);
@@ -161,12 +176,13 @@ function CitizenTooltip({ c, world, game, x, y, wrap }) {
   const lot = world.lots[c.lot];
   const place = lot?.zone === 'rural' ? '시골 마을' : (world.cities[lot?.cityId]?.name ?? '도시');
   const thought = citizenThought({ ...c, zone: lot?.zone }, thoughtContext(game, world), 0);
+  const design = DESIGN_NAMES[tier][designVariant(c.look ?? c.id, tier)];
   const width = 240;
   const maxX = (wrap?.clientWidth ?? 600) - width - 8;
   return (
     <div className="citizen-tip" style={{ left: Math.max(8, Math.min(maxX, x + 16)), top: Math.max(8, y - 170), width }}>
       <div className="tip-head">
-        {s.emoji} {s.name} · {c.age}세 <span className="muted">({place})</span>
+        {s.emoji} {s.name} · {Math.floor(c.age)}세 <span className="muted">({place})</span>
       </div>
       <div className="tip-row">
         <span>자산</span>
@@ -182,6 +198,10 @@ function CitizenTooltip({ c, world, game, x, y, wrap }) {
           {HOUSING_TIERS[tier].name}
           {c.ownsHome ? ' (자가)' : ' (세입자)'}
         </b>
+      </div>
+      <div className="tip-row">
+        <span>건물</span>
+        <b>{design}</b>
       </div>
       <div className="tip-row">
         <span>기분</span>
@@ -270,26 +290,22 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   trees.castShadow = true;
   scene.add(trees);
 
-  // ── 건물 (등급별 인스턴스 메시) ──
-  const boxGeo = track(new THREE.BoxGeometry(1, 1, 1));
-  boxGeo.translate(0, 0.5, 0);
-  const buildingMeshes = TIER_LOOK.map((look) => {
-    const mat = track(makeBuildingMaterial(look.windows));
-    const mesh = new THREE.InstancedMesh(boxGeo, mat, MAX_CITIZENS + 200);
+  // ── 건물: 도형 종류별 인스턴스 메시 (창문 상자, 일반 상자, 원기둥, 지붕, 뾰족탑) ──
+  const MAX_PARTS = (MAX_CITIZENS + 200) * 4;
+  const partGeos = { win: unitBox(), plain: unitBox(), cyl: unitCylinder(), roof: unitRoof(), cone: unitCone() };
+  const partMeshes = {};
+  for (const type of PART_TYPES) {
+    track(partGeos[type]);
+    const mat = track(type === 'win' || type === 'cyl' ? makeWindowMaterial(true) : new THREE.MeshLambertMaterial({ flatShading: type === 'roof' || type === 'cone' }));
+    const mesh = new THREE.InstancedMesh(partGeos[type], mat, MAX_PARTS);
     mesh.count = 0;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(mesh);
-    return mesh;
-  });
-  // 펜트하우스 꼭대기 반짝이
-  const spireGeo = track(new THREE.ConeGeometry(0.22, 1.4, 4));
-  spireGeo.translate(0, 0.7, 0);
-  const spireMat = track(new THREE.MeshBasicMaterial({ color: '#fff3b0' }));
-  const spires = new THREE.InstancedMesh(spireGeo, spireMat, 200);
-  spires.count = 0;
-  scene.add(spires);
+    partMeshes[type] = mesh;
+  }
+  const buildingMeshes = Object.values(partMeshes);
   // 빚더미 표시 (빨간 공)
   const debtGeo = track(new THREE.SphereGeometry(0.16, 8, 6));
   const debtMat = track(new THREE.MeshBasicMaterial({ color: '#ff4d4f' }));
@@ -297,12 +313,12 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   debtMarks.count = 0;
   scene.add(debtMarks);
 
-  // ── 사람 ──
-  const personGeo = track(new THREE.CapsuleGeometry(0.09, 0.22, 2, 6));
-  personGeo.translate(0, 0.2, 0);
+  // ── 사람: 복셀 스타일 7부위 (다리2, 몸통, 팔2, 머리, 머리카락/모자) ──
+  const personGeo = track(unitBox());
   const personMat = track(new THREE.MeshLambertMaterial());
-  const people = new THREE.InstancedMesh(personGeo, personMat, MAX_CITIZENS + 200);
+  const people = new THREE.InstancedMesh(personGeo, personMat, (MAX_CITIZENS + 200) * PERSON_PARTS.length);
   people.count = 0;
+  people.castShadow = true;
   people.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(people);
 
@@ -335,7 +351,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   // 키보드: WASD 이동, Q/E 회전
   const keys = new Set();
   const onKeyDown = (e) => {
-    if (e.target instanceof HTMLInputElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       keys.add(k);
@@ -367,10 +383,10 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   // ── 상태 ──
   let citizens = [];
   let thoughtCtx = null;
-  let options = { focusSector: null, autoRotate: false, showBubbles: true };
+  let options = { focusSector: null, autoRotate: false, showBubbles: true, timeScale: 1, rotateSpeed: 1, moveSpeed: 1, zoomSpeed: 1, bubbleCount: 7, shadows: true, lowQuality: false };
   const heights = new Map(); // id → 현재 건물 높이 (애니메이션용)
   const walkers = new Map(); // id → { pos, target, speed, home }
-  let slotToCitizen = TIER_LOOK.map(() => []);
+  let slotToCitizen = {};
   let buildingsDirty = true;
   let bubbleTick = 0;
   let lastBubblePick = -999;
@@ -384,25 +400,43 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
       if (!walkers.has(c.id) && c.lot >= 0) {
         const lot = world.lots[c.lot];
         const home = new THREE.Vector2(lot.x, lot.z);
-        walkers.set(c.id, { pos: home.clone().add(new THREE.Vector2(Math.random() - 0.5, Math.random() - 0.5)), target: home.clone(), home, speed: 0.5 + Math.random() * 0.5, wait: Math.random() * 3 });
+        walkers.set(c.id, {
+          pos: home.clone().add(new THREE.Vector2(Math.random() - 0.5, Math.random() - 0.5)),
+          target: home.clone(),
+          home,
+          speed: 0.45 + Math.random() * 0.4,
+          wait: Math.random() * 3,
+          yaw: Math.random() * Math.PI * 2,
+          phase: Math.random() * 6,
+          swing: 0,
+        });
       }
     }
     buildingsDirty = true;
-    lastBubblePick = -999; // 상태가 바뀌면 생각풍선 새로 고름
   };
 
   const setOptions = (o) => {
+    const prevShadows = options.shadows;
+    const prevLow = options.lowQuality;
     options = { ...options, ...o };
     controls.autoRotate = options.autoRotate;
+    controls.rotateSpeed = 0.8 * options.rotateSpeed;
+    controls.panSpeed = options.moveSpeed;
+    controls.zoomSpeed = options.zoomSpeed;
+    if (prevShadows !== options.shadows) sun.castShadow = options.shadows;
+    if (prevLow !== options.lowQuality) {
+      renderer.setPixelRatio(options.lowQuality ? 1 : Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(mount.clientWidth, mount.clientHeight);
+    }
     buildingsDirty = true;
     lastBubblePick = -999;
   };
 
-  // 건물 인스턴스 갱신
+  // 건물 인스턴스 갱신: 시민마다 등급별 디자인을 골라 도형들을 배치
+  const dimColor = new THREE.Color('#2a2e36');
   const updateBuildings = () => {
-    const counts = TIER_LOOK.map(() => 0);
-    slotToCitizen = TIER_LOOK.map(() => []);
-    let spireCount = 0;
+    const counts = Object.fromEntries(PART_TYPES.map((t) => [t, 0]));
+    slotToCitizen = Object.fromEntries(PART_TYPES.map((t) => [t, []]));
     let debtCount = 0;
     let moving = false;
     for (const c of citizens) {
@@ -414,82 +448,104 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
       const h = Math.abs(target - cur) < 0.01 ? target : cur + (target - cur) * 0.1;
       if (h !== target) moving = true;
       heights.set(c.id, h);
-      const look = TIER_LOOK[tier];
       const x = wx(lot.x);
       const z = wz(lot.z);
       const y = groundY(world, lot.x, lot.z);
-      const mesh = buildingMeshes[tier];
-      const slot = counts[tier]++;
-      m4.makeScale(look.size, h, look.size).setPosition(x, y, z);
-      mesh.setMatrixAt(slot, m4);
       const dim = options.focusSector && c.sector !== options.focusSector;
-      col.set(look.color);
-      if (dim) col.lerp(new THREE.Color('#2a2e36'), 0.75);
-      mesh.setColorAt(slot, col);
-      slotToCitizen[tier][slot] = c.id;
-      if (tier === 4 && spireCount < 200) {
-        m4.makeTranslation(x, y + h, z);
-        spires.setMatrixAt(spireCount++, m4);
+      const parts = buildingParts(tier, designVariant(c.look ?? c.id, tier), TIER_LOOK[tier].size, h);
+      let top = 0;
+      for (const p of parts) {
+        const mesh = partMeshes[p.type];
+        const slot = counts[p.type]++;
+        if (slot >= MAX_PARTS) continue;
+        m4.makeScale(p.sx, p.sy, p.sz).setPosition(x + p.x, y + p.y, z + p.z);
+        mesh.setMatrixAt(slot, m4);
+        col.set(p.color);
+        if (dim) col.lerp(dimColor, 0.75);
+        mesh.setColorAt(slot, col);
+        slotToCitizen[p.type][slot] = c.id;
+        top = Math.max(top, p.y + p.sy);
       }
       if (c.wealth < 0) {
-        m4.makeTranslation(x, y + h + 0.35, z);
+        m4.makeTranslation(x, y + top + 0.3, z);
         debtMarks.setMatrixAt(debtCount++, m4);
       }
     }
-    buildingMeshes.forEach((mesh, i) => {
-      mesh.count = counts[i];
+    for (const type of PART_TYPES) {
+      const mesh = partMeshes[type];
+      mesh.count = Math.min(MAX_PARTS, counts[type]);
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
-    });
-    spires.count = spireCount;
-    spires.instanceMatrix.needsUpdate = true;
+    }
     debtMarks.count = debtCount;
     debtMarks.instanceMatrix.needsUpdate = true;
     return moving;
   };
 
-  // 사람 움직이기
+  // 사람 움직이기 + 걷는 애니메이션
   const peopleIds = [];
+  const baseM = new THREE.Matrix4();
+  const partM = new THREE.Matrix4();
   const updatePeople = (dt) => {
+    const ts = options.timeScale;
     let k = 0;
     peopleIds.length = 0;
     for (const c of citizens) {
       const w = walkers.get(c.id);
       if (!w) continue;
-      if (w.wait > 0) w.wait -= dt;
-      else {
-        const dx = w.target.x - w.pos.x;
-        const dz = w.target.y - w.pos.y;
-        const d = Math.hypot(dx, dz);
-        if (d < 0.05) {
-          // 집 근처에서 다음 목적지 고르기 (물 위는 안 감)
-          for (let tries = 0; tries < 6; tries++) {
-            const tx = w.home.x + (Math.random() - 0.5) * 7;
-            const tz = w.home.y + (Math.random() - 0.5) * 7;
-            if (walkable(world, tx, tz)) {
-              w.target.set(tx, tz);
-              break;
+      const elderly = c.age >= 70 ? 0.6 : 1;
+      let movingNow = false;
+      if (ts > 0) {
+        if (w.wait > 0) w.wait -= dt * ts;
+        else {
+          const dx = w.target.x - w.pos.x;
+          const dz = w.target.y - w.pos.y;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.05) {
+            // 집 근처에서 다음 목적지 고르기 (물·산 위는 안 감)
+            for (let tries = 0; tries < 6; tries++) {
+              const tx = w.home.x + (Math.random() - 0.5) * 7;
+              const tz = w.home.y + (Math.random() - 0.5) * 7;
+              if (walkable(world, tx, tz)) {
+                w.target.set(tx, tz);
+                break;
+              }
             }
+            w.wait = Math.random() * 3;
+          } else {
+            const step = Math.min(d, w.speed * elderly * dt * ts);
+            w.pos.x += (dx / d) * step;
+            w.pos.y += (dz / d) * step;
+            w.yaw = Math.atan2(dx, dz);
+            w.phase += step * 22;
+            movingNow = true;
           }
-          w.wait = Math.random() * 2.5;
-        } else {
-          const step = Math.min(d, w.speed * dt);
-          w.pos.x += (dx / d) * step;
-          w.pos.y += (dz / d) * step;
         }
       }
+      // 멈추면 팔다리를 천천히 제자리로
+      w.swing = movingNow ? Math.sin(w.phase) * 0.7 : w.swing * 0.85;
       const y = groundY(world, w.pos.x, w.pos.y);
       w.world = w.world ?? new THREE.Vector3();
       w.world.set(wx(w.pos.x), y, wz(w.pos.y));
-      m4.makeTranslation(w.world.x, y, w.world.z);
-      people.setMatrixAt(k, m4);
+
+      if (!w.colors || w.colorKey !== `${c.sector}|${Math.floor(c.age / 62)}|${c.look}`) {
+        const pc = personColors(c.look ?? c.id, c.sector, SECTOR_COLORS[c.sector], c.age);
+        w.colors = { skin: new THREE.Color(pc.skin), hair: new THREE.Color(pc.hat ?? pc.hair), shirt: new THREE.Color(pc.shirt), pants: new THREE.Color(pc.pants) };
+        w.colorKey = `${c.sector}|${Math.floor(c.age / 62)}|${c.look}`;
+      }
       const dim = options.focusSector && c.sector !== options.focusSector;
-      col.set(SECTOR_COLORS[c.sector]);
-      if (dim) col.lerp(new THREE.Color('#2a2e36'), 0.8);
-      people.setColorAt(k, col);
+      const bob = movingNow ? Math.abs(Math.sin(w.phase)) * 0.015 : 0;
+      personBase(baseM, w.world.x, y, w.world.z, w.yaw, bob);
+      for (const part of PERSON_PARTS) {
+        partMatrix(partM, baseM, part, w.swing, c.age < 30 ? 0.95 : 1);
+        people.setMatrixAt(k, partM);
+        col.copy(w.colors[part[3]]);
+        if (dim) col.lerp(dimColor, 0.8);
+        people.setColorAt(k, col);
+        k++;
+      }
       peopleIds.push(c.id);
-      k++;
     }
     people.count = k;
     people.instanceMatrix.needsUpdate = true;
@@ -520,7 +576,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
     // 너무 겹치지 않게 화면 위치가 떨어진 사람 위주로
     const chosen = [];
     for (const cand of candidates) {
-      if (chosen.length >= MAX_BUBBLES) break;
+      if (chosen.length >= options.bubbleCount) break;
       v3.copy(cand.w.world).project(camera);
       const sx = ((v3.x + 1) / 2) * rect.width;
       const sy = ((1 - v3.y) / 2) * rect.height;
@@ -530,7 +586,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
     bubbleTick++;
     bubbles.forEach((b, i) => {
       const ch = chosen[i];
-      if (!ch || !options.showBubbles) {
+      if (!ch || !options.showBubbles || i >= options.bubbleCount) {
         b.el.style.display = 'none';
         b.walker = null;
         return;
@@ -600,8 +656,8 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
     raycaster.setFromCamera(pointer, camera);
     const hits = raycaster.intersectObjects(buildingMeshes, false);
     if (hits.length && hits[0].instanceId != null) {
-      const tier = buildingMeshes.indexOf(hits[0].object);
-      const id = slotToCitizen[tier][hits[0].instanceId];
+      const type = PART_TYPES.find((t) => partMeshes[t] === hits[0].object);
+      const id = slotToCitizen[type]?.[hits[0].instanceId];
       if (id != null) {
         onHover({ id, x: e.clientX - rect.left, y: e.clientY - rect.top });
         return;
@@ -651,7 +707,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
     if (keys.size) {
       flight = null;
       const dist = camera.position.distanceTo(controls.target);
-      const speed = Math.max(8, dist * 0.9) * dt;
+      const speed = Math.max(8, dist * 0.9) * dt * options.moveSpeed;
       camera.getWorldDirection(forward);
       forward.y = 0;
       forward.normalize();
@@ -665,7 +721,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
       camera.position.add(move);
       controls.target.add(move);
       if (keys.has('q') || keys.has('e')) {
-        const angle = (keys.has('q') ? 1 : -1) * dt * 1.2;
+        const angle = (keys.has('q') ? 1 : -1) * dt * 1.2 * options.rotateSpeed;
         const offset = camera.position.clone().sub(controls.target);
         offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
         camera.position.copy(controls.target).add(offset);
@@ -718,7 +774,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('pointerup', onPointerUp);
       disposables.forEach((d) => d.dispose());
-      [...buildingMeshes, spires, debtMarks, people, trees].forEach((m) => m.dispose());
+      [...buildingMeshes, debtMarks, people, trees].forEach((m) => m.dispose());
       renderer.dispose();
       renderer.domElement.remove();
       labels.forEach((l) => l.el.remove());
@@ -804,36 +860,4 @@ function buildTerrain(world) {
   geo.computeVertexNormals();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   return new THREE.Mesh(geo, mat);
-}
-
-// 건물 재질: 셰이더로 창문 무늬를 그려줌 (높이가 바뀌어도 창문 크기는 그대로)
-function makeBuildingMaterial(windowAmount) {
-  const mat = new THREE.MeshLambertMaterial();
-  if (!windowAmount) return mat;
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uWindow = { value: windowAmount };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vSide;')
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
-        vec4 wPos = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          wPos = instanceMatrix * wPos;
-        #endif
-        vWPos = (modelMatrix * wPos).xyz;
-        vSide = 1.0 - abs(normal.y);`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vSide;\nuniform float uWindow;')
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float fy = fract(vWPos.y * 2.4);
-        float fx = fract((vWPos.x + vWPos.z) * 3.2);
-        float win = step(0.3, fy) * step(fy, 0.72) * step(0.25, fx) * step(fx, 0.7);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.22, 0.32), win * vSide * uWindow * 0.75);`,
-      );
-  };
-  return mat;
 }

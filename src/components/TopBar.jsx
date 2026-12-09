@@ -1,10 +1,13 @@
 import { GAME_YEARS, START_YEAR } from '../sim/sectors.js';
 import { formatPct } from '../sim/stats.js';
 
-export default function TopBar({ game, tab, onTab }) {
-  const h = game.history;
-  const now = h[h.length - 1];
-  const first = h[0];
+const SPEEDS = [1, 2, 4];
+
+export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpeed, onSettings }) {
+  const now = game.live ?? game.history[game.history.length - 1];
+  const first = game.history[0];
+  const year = START_YEAR + Math.min(game.year, GAME_YEARS - 1);
+  const month = game.status === 'playing' ? game.month + 1 : 12;
 
   const kpis = [
     { label: '자산 지니계수', value: now.wealthGini.toFixed(3), delta: now.wealthGini - first.wealthGini, goodWhen: 'down', digits: 3 },
@@ -13,21 +16,33 @@ export default function TopBar({ game, tab, onTab }) {
     { label: '실업률', value: formatPct(now.unemployment, 1), delta: now.unemployment - first.unemployment, goodWhen: 'down', pct: true },
     { label: '인구', value: `${now.population}명`, delta: now.population - first.population, goodWhen: 'up', count: true },
   ];
+  const started = game.year > 0 || game.month > 0;
 
   return (
     <header className="topbar">
       <div className="brand">
         <span className="brand-title">부익부 빈익빈</span>
         <span className="year-badge">
-          {START_YEAR + Math.min(game.year, GAME_YEARS - 1)}년 <small>({Math.min(game.year + 1, GAME_YEARS)}/{GAME_YEARS}년차)</small>
+          {year}년 {month}월 <small>({Math.min(game.year + 1, GAME_YEARS)}/{GAME_YEARS}년차)</small>
         </span>
-        <button
-          className="seed-badge"
-          title="시드 복사하기"
-          onClick={() => navigator.clipboard?.writeText(game.seedInput).catch(() => {})}
-        >
+        <div className="year-progress" aria-hidden="true">
+          <i style={{ width: `${(game.month / 12) * 100}%` }} />
+        </div>
+        <button className="seed-badge" title="시드 복사하기" onClick={() => navigator.clipboard?.writeText(game.seedInput).catch(() => {})}>
           🌍 시드: {game.seedInput} 📋
         </button>
+      </div>
+
+      <div className="time-controls" role="group" aria-label="시간 조작">
+        <button className={`tc-btn ${paused ? 'tc-paused' : ''}`} onClick={onPause} aria-pressed={paused} title="일시정지 (Space)">
+          {paused ? '▶' : '⏸'}
+        </button>
+        {SPEEDS.map((s, i) => (
+          <button key={s} className={`tc-btn ${!paused && speed === s ? 'active' : ''}`} onClick={() => onSpeed(s)} title={`${s}배속 (${i + 1})`}>
+            {s}x
+          </button>
+        ))}
+        <span className="tc-status">{paused ? '⏸ 일시정지' : `▶ ${speed}배속`}</span>
       </div>
 
       <div className="kpis">
@@ -42,7 +57,7 @@ export default function TopBar({ game, tab, onTab }) {
                 {k.label}
               </span>
               <span className="kpi-value">{k.value}</span>
-              {game.year > 0 && (
+              {started && (
                 <span className={`kpi-delta ${better ? 'good' : worse ? 'bad' : ''}`}>
                   {better ? '▲' : worse ? '▼' : '•'} {deltaText}
                   <span className="sr-only">{better ? ' (좋아짐)' : worse ? ' (나빠짐)' : ''}</span>
@@ -59,6 +74,9 @@ export default function TopBar({ game, tab, onTab }) {
         </button>
         <button role="tab" aria-selected={tab === 'stats'} className={tab === 'stats' ? 'active' : ''} onClick={() => onTab('stats')}>
           📊 통계
+        </button>
+        <button className="settings-btn" onClick={onSettings} title="설정">
+          ⚙️
         </button>
       </nav>
     </header>

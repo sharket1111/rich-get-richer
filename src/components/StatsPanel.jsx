@@ -10,7 +10,7 @@ export default function StatsPanel({ game }) {
   const [view, setView] = useState('charts'); // charts | table
   const h = game.history;
   const years = h.map((s) => s.year);
-  const now = h[h.length - 1];
+  const now = game.live ?? h[h.length - 1];
   const first = h[0];
 
   const tiles = [
