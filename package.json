@@ -1,0 +1,23 @@
+{
+  "name": "rich-get-richer",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "부익부 빈익빈: 경제 양극화를 해결하는 대통령 시뮬레이션 게임",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:single": "vite build --mode single",
+    "preview": "vite preview",
+    "sim:test": "node scripts/sim-test.js"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
