@@ -1,4 +1,9 @@
+import { useState } from 'react';
+
+const SAMPLE_SEEDS = ['bexco', '2027', '42', '부산', 'K자형'];
+
 export default function IntroScreen({ onStart }) {
+  const [seed, setSeed] = useState('');
   return (
     <div className="intro">
       <div className="intro-card">
@@ -20,7 +25,7 @@ export default function IntroScreen({ onStart }) {
             <span>🏛️</span>
             <div>
               <b>대통령이 되어 10년(2027~2036) 동안 나라를 운영</b>
-              <p>시민 200명이 사는 도시를 직접 보면서 정책을 고르세요.</p>
+              <p>바다·강·산·시골·도시가 있는 3D 나라를 돌아다니며 국민의 목소리를 들어보세요.</p>
             </div>
           </li>
           <li>
@@ -28,6 +33,13 @@ export default function IntroScreen({ onStart }) {
             <div>
               <b>매년 정책을 2개까지 바꿀 수 있어요</b>
               <p>세금, 복지, 일자리, 주거, 산업... 모든 정책엔 장단점이 있어요.</p>
+            </div>
+          </li>
+          <li>
+            <span>👶</span>
+            <div>
+              <b>인구 500명에서 시작해서 최대 1000명까지</b>
+              <p>나라 살림·일자리·집값·복지가 좋으면 아이가 태어나고 이민 오고, 나쁘면 떠나요.</p>
             </div>
           </li>
           <li>
@@ -40,15 +52,39 @@ export default function IntroScreen({ onStart }) {
           <li>
             <span>🎯</span>
             <div>
-              <b>목표: 격차는 줄이고, 나라는 망하지 않게!</b>
+              <b>목표: 격차는 줄이고, 국민은 늘리고, 나라는 망하지 않게!</b>
               <p>지지율 20% 미만이 2년 이어지면 탄핵, 국가채무비율 150% 넘으면 국가부도 💀</p>
             </div>
           </li>
         </ol>
 
-        <button className="btn-primary btn-big" onClick={onStart}>
-          대통령 취임하기 🇰🇷
-        </button>
+        <form
+          className="seed-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onStart(seed);
+          }}
+        >
+          <label htmlFor="seed">🌍 월드 시드</label>
+          <div className="seed-row">
+            <input id="seed" value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="비워두면 랜덤 맵" maxLength={40} autoComplete="off" />
+            <button type="button" className="btn-ghost" onClick={() => setSeed(String(Math.floor(Math.random() * 1e9)))} title="랜덤 시드">
+              🎲
+            </button>
+          </div>
+          <div className="seed-samples">
+            추천 시드:
+            {SAMPLE_SEEDS.map((s) => (
+              <button type="button" key={s} className="chip" onClick={() => setSeed(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+          <p className="seed-note">마인크래프트처럼 같은 시드를 넣으면 친구와 똑같은 지형·사건으로 플레이할 수 있어요!</p>
+          <button type="submit" className="btn-primary btn-big">
+            대통령 취임하기 🇰🇷
+          </button>
+        </form>
         <p className="intro-note">※ 실제 경제를 아주 단순하게 만든 교육용 시뮬레이션이에요. 숫자는 가상의 값입니다.</p>
       </div>
     </div>

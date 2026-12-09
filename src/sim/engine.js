@@ -3,13 +3,12 @@
 // 금액 단위: 만원, 1턴 = 1년
 
 import { createRng } from './random.js';
-import { SECTORS, WORKING_SECTORS, GAME_YEARS, START_YEAR, CHANGES_PER_YEAR, POPULATION, housingTier } from './sectors.js';
+import { SECTORS, WORKING_SECTORS, GAME_YEARS, START_YEAR, CHANGES_PER_YEAR, START_POPULATION, MAX_POPULATION, MIN_POPULATION, housingTier } from './sectors.js';
+import { getWorld, hashSeed } from './world.js';
 import { POLICY_MAP } from './policies.js';
 import { EVENT_MAP, pickEvent } from './events.js';
 import { gini, topShare, bottomShare, median, deciles } from './stats.js';
 
-export const MAP_COLS = 20;
-export const MAP_ROWS = 10;
 
 const START_HOUSE_PRICE = 50000; // 평균 집값 5억
 const LIVING_COST = 1600; // 1년 최소 생활비
@@ -40,8 +39,12 @@ const STARTING_WEALTH_MEDIAN = {
 
 // ───────────────────────── 게임 생성 ─────────────────────────
 
-export function createGame(seed = Math.floor(Math.random() * 1e9)) {
+// seedInput: 마크처럼 숫자나 글자 아무거나. 비우면 랜덤
+export function createGame(seedInput = '') {
+  const seed = hashSeed(seedInput);
+  const world = getWorld(seed);
   const rng = createRng(seed);
+  const POPULATION = START_POPULATION;
   const citizens = [];
 
   // 직업 비율대로 인원 배정
@@ -73,12 +76,12 @@ export function createGame(seed = Math.floor(Math.random() * 1e9)) {
       net: 0,
       ownsHome: false,
       mood: 50,
-      lot: null,
+      lot: -1,
     });
   });
 
   // 금수저 몇 명 (건물주·대주주)
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 10; i++) {
     const c = citizens[Math.floor(rng.next() * POPULATION)];
     c.wealth = rng.range(300000, 1500000);
   }
@@ -87,7 +90,7 @@ export function createGame(seed = Math.floor(Math.random() * 1e9)) {
     c.ownsHome = c.wealth >= START_HOUSE_PRICE * 0.5;
   });
 
-  assignLots(citizens, rng);
+  assignLots(citizens, world, rng);
 
   const sectorIndex = Object.fromEntries(Object.keys(SECTORS).map((s) => [s, 1]));
   computeIncomes(citizens, sectorIndex, new Set(), START_HOUSE_PRICE);
@@ -98,7 +101,9 @@ export function createGame(seed = Math.floor(Math.random() * 1e9)) {
   const gdp = calcGdp(citizens);
   const state = {
     seed,
+    seedInput: String(seedInput).trim() || String(seed),
     rngState: rng.state,
+    nextId: citizens.length,
     year: 0,
     citizens,
     sectorIndex,
@@ -117,23 +122,56 @@ export function createGame(seed = Math.floor(Math.random() * 1e9)) {
   return state;
 }
 
-// 도시맵 자리 배정: 자산이 많을수록 강변(오른쪽 위) 좋은 동네에 살게 됨
-function assignLots(citizens, rng) {
-  const lots = [];
-  for (let row = 0; row < MAP_ROWS; row++) {
-    for (let col = 0; col < MAP_COLS; col++) {
-      // 오른쪽 위가 "강남", 왼쪽 아래가 "외곽"
-      const desirability = col / MAP_COLS + (1 - row / MAP_ROWS) * 0.6 + rng.gaussian() * 0.15;
-      lots.push({ col, row, desirability });
-    }
+// 시골에 살 확률 (직업별)
+const RURAL_CHANCE = { chip: 0.04, office: 0.1, factory: 0.3, service: 0.25, gig: 0.1, jobless: 0.2, retired: 0.38 };
+
+// 집터 배정: 도시 사람은 자산이 많을수록 도심·물가(한강뷰) 좋은 자리, 시골 사람은 마을에 삶
+function assignLots(citizens, world, rng) {
+  const cityLots = world.lots.map((l, i) => ({ ...l, i })).filter((l) => l.zone === 'city');
+  const ruralLots = world.lots.map((l, i) => ({ ...l, i })).filter((l) => l.zone === 'rural');
+  cityLots.sort((a, b) => b.desirability - a.desirability);
+  // 섞어서 마을이 골고루 차게
+  ruralLots.sort(() => rng.next() - 0.5);
+
+  const city = [];
+  const rural = [];
+  for (const c of citizens) {
+    if (rural.length < ruralLots.length && rng.chance(RURAL_CHANCE[c.sector])) rural.push(c);
+    else city.push(c);
   }
-  lots.sort((a, b) => b.desirability - a.desirability);
-  const ranked = [...citizens].sort(
-    (a, b) => Math.log10(Math.max(b.wealth, 100)) + rng.gaussian() * 0.3 - (Math.log10(Math.max(a.wealth, 100)) + rng.gaussian() * 0.3),
-  );
-  ranked.forEach((c, i) => {
-    c.lot = { col: lots[i].col, row: lots[i].row };
+  // 도시: 부자 순서대로 좋은 자리 (약간의 랜덤)
+  city.sort((a, b) => Math.log10(Math.max(b.wealth, 100)) + rng.gaussian() * 0.25 - (Math.log10(Math.max(a.wealth, 100)) + rng.gaussian() * 0.25));
+  // 도시 자리를 다 쓰지 않도록 좋은 자리부터 띄엄띄엄 → 나중에 이사 올 사람 자리도 남김
+  const step = Math.max(1, Math.floor(cityLots.length / Math.max(1, city.length)) - 0.0001);
+  city.forEach((c, k) => {
+    c.lot = cityLots[Math.min(cityLots.length - 1, Math.floor(k * Math.min(step, 1.6)))].i;
   });
+  rural.forEach((c, k) => {
+    c.lot = ruralLots[k].i;
+  });
+  // 혹시 겹친 자리 정리
+  const used = new Set();
+  for (const c of citizens) {
+    if (used.has(c.lot)) c.lot = findFreeLot(world, used, c.lot in world.lots ? world.lots[c.lot].zone : 'city', 0.5, rng);
+    used.add(c.lot);
+  }
+}
+
+// 빈 집터 찾기. tier: 0(가장 싼 자리) ~ 1(가장 좋은 자리)
+function findFreeLot(world, used, zone, tier, rng) {
+  let free = [];
+  world.lots.forEach((l, i) => {
+    if (!used.has(i) && l.zone === zone) free.push(i);
+  });
+  if (free.length === 0) {
+    world.lots.forEach((l, i) => {
+      if (!used.has(i)) free.push(i);
+    });
+  }
+  if (free.length === 0) return -1;
+  free.sort((a, b) => world.lots[a].desirability - world.lots[b].desirability);
+  const pos = Math.floor(Math.min(0.999, Math.max(0, tier + rng.gaussian() * 0.1)) * free.length);
+  return free[pos];
 }
 
 // ───────────────────────── 정책 바꾸기 ─────────────────────────
@@ -273,6 +311,76 @@ export function advanceYear(prev) {
     }
   }
 
+  // 3.5) 인구 변화: 나라 살림·일자리·집값·복지가 좋으면 아이를 낳고 이민 오고, 나쁘면 떠남
+  const world = getWorld(prev.seed);
+  const lastSnap = prev.history[prev.history.length - 1];
+  let popGrowth = -0.006; // 저출생 기본값
+  popGrowth += lastSnap.debtRatio < 0.6 ? 0.012 : lastSnap.debtRatio < 1 ? 0 : -0.02;
+  popGrowth += lastSnap.unemployment < 0.08 ? 0.01 : lastSnap.unemployment > 0.15 ? -0.012 : 0;
+  popGrowth += houseGrowth > 0.08 ? -0.012 : houseGrowth < 0.03 ? 0.006 : 0;
+  popGrowth += lastSnap.approval > 0.55 ? 0.006 : lastSnap.approval < 0.3 ? -0.01 : 0;
+  if (P.has('publicHousing')) popGrowth += 0.01;
+  if (P.has('youthJobs')) popGrowth += 0.006;
+  if (P.has('basicIncome')) popGrowth += 0.006;
+  if (P.has('targetedWelfare')) popGrowth += 0.004;
+  if (P.has('regionalBalance')) popGrowth += 0.004;
+  popGrowth = clamp(popGrowth, -0.06, 0.08);
+  let popChange = Math.floor(citizens.length * popGrowth + rng.next());
+  popChange = clamp(popChange, MIN_POPULATION - citizens.length, MAX_POPULATION - citizens.length);
+  let nextId = prev.nextId ?? citizens.length;
+  let leavers = 0;
+  let newcomers = 0;
+  if (popChange < 0) {
+    // 가장 불만이 큰 청장년층부터 해외로·다른 나라로 떠남
+    const candidates = citizens.filter((c) => c.age < 60).sort((a, b) => a.mood - b.mood);
+    const leaving = new Set(candidates.slice(0, -popChange).map((c) => c.id));
+    for (let k = citizens.length - 1; k >= 0; k--) if (leaving.has(citizens[k].id)) citizens.splice(k, 1);
+    leavers = leaving.size;
+  } else if (popChange > 0) {
+    const used = new Set(citizens.map((c) => c.lot));
+    for (let k = 0; k < popChange; k++) {
+      const sector = rng.chance(0.4)
+        ? 'jobless'
+        : rng.weighted([
+            { value: 'service', weight: 0.3 },
+            { value: 'gig', weight: 0.25 },
+            { value: 'factory', weight: 0.2 },
+            { value: 'office', weight: 0.2 },
+            { value: 'chip', weight: 0.05 },
+          ]);
+      const zone = rng.chance(RURAL_CHANCE[sector] + (P.has('regionalBalance') ? 0.12 : 0)) ? 'rural' : 'city';
+      // 60%는 이 나라에서 자란 자녀 세대(부모 재산 일부를 받음 = 부모 찬스), 40%는 이민자
+      let wealth = 1500 * Math.exp(rng.gaussian() * 0.7);
+      const parents = citizens.filter((c) => c.age >= 45 && c.wealth > 0);
+      if (parents.length && rng.chance(0.6)) {
+        const parent = parents[Math.floor(rng.next() * parents.length)];
+        const gift = parent.wealth * 0.12;
+        parent.wealth -= gift;
+        wealth += gift;
+      }
+      const tierPos = clamp(Math.log10(Math.max(wealth, 100)) / 6, 0, 1);
+      const lot = findFreeLot(world, used, zone, tierPos, rng);
+      if (lot < 0) break;
+      used.add(lot);
+      citizens.push({
+        id: nextId++,
+        age: Math.round(rng.range(22, 34)),
+        sector,
+        skill: Math.exp(rng.gaussian() * 0.25),
+        wealth,
+        income: 0,
+        disposable: 0,
+        net: 0,
+        prevNet: null,
+        ownsHome: false,
+        mood: 55,
+        lot,
+        isNew: true,
+      });
+      newcomers++;
+    }
+  }
+
   // 4) 소득·세금·복지
   const fiscal = computeIncomes(citizens, sectorIndex, P, houseIndex);
 
@@ -338,12 +446,12 @@ export function advanceYear(prev) {
 
   // 7) 민심 (지지율)
   const wealths = citizens.map((c) => c.wealth);
-  const richCut = [...wealths].sort((a, b) => b - a)[Math.floor(POPULATION * 0.1)];
-  const incomeCut = [...citizens.map((c) => c.income)].sort((a, b) => a - b)[Math.floor(POPULATION * 0.3)];
+  const richCut = [...wealths].sort((a, b) => b - a)[Math.floor(citizens.length * 0.1)];
+  const incomeCut = [...citizens.map((c) => c.income)].sort((a, b) => a - b)[Math.floor(citizens.length * 0.3)];
   const debtAnxiety = debtRatio > 0.7 ? -(debtRatio - 0.7) * 70 : 0;
   for (const c of citizens) {
     const ctx = { rich: c.wealth >= richCut, bottom30: c.income <= incomeCut };
-    const growth = clamp((c.net - c.prevNet) / Math.max(Math.abs(c.prevNet), 1500), -0.5, 0.5);
+    const growth = c.prevNet == null ? 0 : clamp((c.net - c.prevNet) / Math.max(Math.abs(c.prevNet), 1500), -0.5, 0.5);
     let feel = 0;
     for (const id of P) feel += POLICY_MAP[id].feel(c, ctx);
     let target = 48 + 120 * growth + feel + debtAnxiety;
@@ -356,6 +464,7 @@ export function advanceYear(prev) {
   const next = {
     ...prev,
     rngState: rng.state,
+    nextId,
     year: prev.year + 1,
     citizens,
     sectorIndex,
@@ -383,6 +492,9 @@ export function advanceYear(prev) {
     automated,
     disasterVictims,
     fraudVictims,
+    newcomers,
+    leavers,
+    popGrowth,
     sectorGrowth,
     houseGrowth,
     before: prev.history[prev.history.length - 1],
@@ -477,6 +589,8 @@ function snapshot(state, extra) {
 
   return {
     year: START_YEAR + state.year - 1, // 0번째 = 취임 직전 상태
+    population: cs.length,
+    ruralShare: cs.filter((c) => c.lot >= 0 && getWorld(state.seed).lots[c.lot].zone === 'rural').length / cs.length,
     wealthGini: gini(wealths),
     incomeGini: gini(nets),
     top10: topShare(wealths, 0.1),

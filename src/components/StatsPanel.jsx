@@ -21,6 +21,7 @@ export default function StatsPanel({ game }) {
     { label: '빚더미 시민', value: formatPct(now.inDebt, 0), d: now.inDebt - first.inDebt, good: 'down', fmt: (d) => `${(d * 100).toFixed(0)}%p`, hint: '순자산이 마이너스' },
     { label: '내 집 보유율', value: formatPct(now.homeOwnership, 0), d: now.homeOwnership - first.homeOwnership, good: 'up', fmt: (d) => `${(d * 100).toFixed(0)}%p`, hint: '자가 거주 비율' },
     { label: '평균 집값', value: formatMoney(now.houseIndex), d: now.houseIndex / first.houseIndex - 1, good: 'down', fmt: (d) => `${(d * 100).toFixed(0)}%`, hint: '시작 대비 변화율' },
+    { label: '인구', value: `${now.population}명`, d: now.population - first.population, good: 'up', fmt: (d) => `${Math.round(d)}명`, hint: '최대 1000명' },
     { label: '경제 성장률', value: formatPct(now.gdpGrowth), d: null, hint: '올해 GDP 증가율' },
   ];
 
@@ -97,6 +98,10 @@ export default function StatsPanel({ game }) {
             />
           </ChartCard>
 
+          <ChartCard title="인구" note="나라 살림·일자리·집값·복지에 따라 변해요">
+            <LineChart labels={years} series={[{ name: '인구', color: 'var(--series-1)', values: h.map((s) => s.population) }]} format={(v) => `${Math.round(v)}명`} minY={0} ariaLabel="연도별 인구" />
+          </ChartCard>
+
           <ChartCard title="지지율" note="20% 아래로 2년 연속이면 탄핵">
             <LineChart labels={years} series={[{ name: '지지율', color: 'var(--series-1)', values: h.map((s) => s.approval) }]} format={pct0} minY={0} maxY={1} refLine={{ value: 0.2, label: '탄핵 위험선' }} ariaLabel="연도별 지지율" />
           </ChartCard>
@@ -127,6 +132,7 @@ export default function StatsPanel({ game }) {
                 <th>채무비율</th>
                 <th>지지율</th>
                 <th>집값</th>
+                <th>인구</th>
               </tr>
             </thead>
             <tbody>
@@ -142,6 +148,7 @@ export default function StatsPanel({ game }) {
                   <td>{formatPct(s.debtRatio, 0)}</td>
                   <td>{formatPct(s.approval, 0)}</td>
                   <td>{formatMoney(s.houseIndex)}</td>
+                  <td>{s.population}</td>
                 </tr>
               ))}
             </tbody>

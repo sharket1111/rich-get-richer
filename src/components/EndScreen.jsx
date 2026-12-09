@@ -15,7 +15,7 @@ const GRADE_TEXT = {
   F: '나라가 흔들렸어요... 다시 도전해보세요 💀',
 };
 
-export default function EndScreen({ game, onRestart, onHome }) {
+export default function EndScreen({ game, onRestart, onNewWorld, onHome }) {
   const s = finalScore(game);
   const fail = HEADLINES[game.status];
   const years = game.history.map((h) => h.year);
@@ -48,6 +48,9 @@ export default function EndScreen({ game, onRestart, onHome }) {
         </div>
         <div className="end-total">
           종합 점수 <b>{s.total}</b>점
+          <div className="muted end-sub">
+            👥 인구 {s.first.population}명 → {s.last.population}명 · 🌍 시드 <code>{game.seedInput}</code>
+          </div>
         </div>
 
         <div className="end-chart">
@@ -75,7 +78,10 @@ export default function EndScreen({ game, onRestart, onHome }) {
 
         <div className="end-actions">
           <button className="btn-primary" onClick={onRestart}>
-            🔄 다시 도전
+            🔄 같은 시드로 다시
+          </button>
+          <button className="btn-ghost" onClick={onNewWorld}>
+            🌍 새 월드
           </button>
           <button className="btn-ghost" onClick={onHome}>
             🏠 처음으로

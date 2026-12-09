@@ -968,3 +968,248 @@ h3 {
     grid-template-columns: 1fr;
   }
 }
+
+/* ───────── 3D 도시 ───────── */
+.city3d-wrap {
+  position: relative;
+  height: clamp(420px, 64vh, 760px);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #9cc9ee;
+}
+.city3d {
+  position: absolute;
+  inset: 0;
+}
+.city3d canvas {
+  display: block;
+  touch-action: none;
+}
+.label-layer,
+.bubble-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.city-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(14, 16, 22, 0.78);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  will-change: transform;
+}
+.thought-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 190px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1b1e26;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  will-change: transform;
+}
+.thought-bubble::after {
+  /* 생각풍선 꼬리 (동그라미 두 개) */
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translateX(-50%);
+  box-shadow: 4px 7px 0 -2px #fff;
+}
+.thought-bubble.pop {
+  animation: bubble-pop 0.35s ease-out;
+}
+@keyframes bubble-pop {
+  from {
+    opacity: 0;
+    margin-top: 8px;
+  }
+}
+.bubble-hint {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px dashed #d5d9e2;
+  color: #8a5a00;
+  font-size: 0.7rem;
+}
+.cam-hud {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cam-hud button {
+  background: rgba(14, 16, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fff;
+}
+.cam-hud button.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cam-help {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  right: 10px;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 2px;
+}
+.tip-thought {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text-primary);
+}
+.tip-hint {
+  margin-top: 4px;
+  color: var(--accent);
+  font-size: 0.76rem;
+}
+
+/* ───────── 국민의 목소리 ───────── */
+.voice-panel {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+.voice-head {
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+.voice-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.voice-quote {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.voice-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+.voice-meta b {
+  color: var(--text-primary);
+}
+.voice-bar {
+  width: 48px;
+  height: 5px;
+  background: var(--surface-3);
+  border-radius: 3px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.voice-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* ───────── 시드 ───────── */
+.seed-form {
+  display: grid;
+  gap: 10px;
+  text-align: left;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.seed-form label {
+  font-weight: 800;
+}
+.seed-row {
+  display: flex;
+  gap: 8px;
+}
+.seed-row input {
+  flex: 1;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font: inherit;
+  color: var(--text-primary);
+}
+.seed-row input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.seed-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.seed-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.seed-form .btn-primary {
+  margin-top: 6px;
+}
+.seed-badge {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.seed-badge:hover {
+  color: var(--text-primary);
+}
+.end-sub {
+  font-size: 0.82rem;
+  margin-top: 4px;
+}
+.end-sub code {
+  color: var(--text-primary);
+}
+.sidebar {
+  overflow-y: auto;
+}

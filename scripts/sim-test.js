@@ -19,7 +19,7 @@ for (const [name, plan] of Object.entries(STRATEGIES)) {
   const grades = {};
   const statuses = {};
   for (const seed of SEEDS) {
-    let s = createGame(seed);
+    let s = createGame(String(seed));
     const queue = [...plan];
     while (s.status === 'playing') {
       while (s.changesLeft > 0 && queue.length) s = togglePolicy(s, queue.shift());
@@ -28,18 +28,18 @@ for (const [name, plan] of Object.entries(STRATEGIES)) {
     const f = finalScore(s);
     agg.g0 += f.first.wealthGini; agg.g1 += f.last.wealthGini; agg.top10 += f.last.top10;
     agg.appr += f.last.approval; agg.debt += f.last.debtRatio; agg.growth += f.avgGrowth;
-    agg.score += f.total; agg.unemp += f.last.unemployment; agg.inDebt += f.last.inDebt;
+    agg.score += f.total; agg.pop = (agg.pop ?? 0) + f.last.population; agg.unemp += f.last.unemployment; agg.inDebt += f.last.inDebt;
     grades[f.grade] = (grades[f.grade] ?? 0) + 1;
     statuses[s.status] = (statuses[s.status] ?? 0) + 1;
   }
   const n = SEEDS.length;
   console.log(`\n■ ${name}`);
-  console.log(`  자산지니 ${pct(agg.g0 / n)} → ${pct(agg.g1 / n)} | 상위10% ${pct(agg.top10 / n)} | 지지율 ${pct(agg.appr / n)} | 부채비율 ${pct(agg.debt / n)} | 성장 ${pct(agg.growth / n)} | 실업 ${pct(agg.unemp / n)} | 빚진사람 ${pct(agg.inDebt / n)}`);
+  console.log(`  자산지니 ${pct(agg.g0 / n)} → ${pct(agg.g1 / n)} | 상위10% ${pct(agg.top10 / n)} | 지지율 ${pct(agg.appr / n)} | 부채비율 ${pct(agg.debt / n)} | 성장 ${pct(agg.growth / n)} | 실업 ${pct(agg.unemp / n)} | 빚진사람 ${pct(agg.inDebt / n)} | 인구 ${Math.round(agg.pop / n)}`);
   console.log(`  점수 ${(agg.score / n).toFixed(0)} 등급 ${JSON.stringify(grades)} 결과 ${JSON.stringify(statuses)}`);
 }
 
 // 첫해 상태 상세
-const s0 = createGame(1);
+const s0 = createGame('1');
 const h = s0.history[0];
 console.log('\n[초기 상태 seed=1]', {
   wealthGini: h.wealthGini.toFixed(3), incomeGini: h.incomeGini.toFixed(3), top10: h.top10.toFixed(3),

@@ -17,10 +17,13 @@ export default function YearReport({ report, nextEventId, onClose }) {
     { label: '경제 성장률', from: '', to: formatPct(a.gdpGrowth), d: a.gdpGrowth, good: 'up', single: true },
     { label: '국가채무비율', from: formatPct(b.debtRatio, 0), to: formatPct(a.debtRatio, 0), d: a.debtRatio - b.debtRatio, good: 'down' },
     { label: '평균 집값', from: formatMoney(b.houseIndex), to: formatMoney(a.houseIndex), d: a.houseIndex - b.houseIndex, good: 'down' },
+    { label: '인구', from: `${b.population}명`, to: `${a.population}명`, d: a.population - b.population, good: 'up' },
     { label: '지지율', from: formatPct(b.approval, 0), to: formatPct(a.approval, 0), d: a.approval - b.approval, good: 'up' },
   ];
 
   const notes = [];
+  if (report.newcomers > 0) notes.push(`👶 아기가 태어나고 이민자가 와서 ${report.newcomers}명이 늘었어요.`);
+  if (report.leavers > 0) notes.push(`🧳 살기 힘들다며 ${report.leavers}명이 나라를 떠났어요. (불만이 큰 사람부터 떠나요)`);
   if (report.automated > 0) notes.push(`🤖 AI 자동화로 ${report.automated}명이 일자리를 잃었어요.`);
   if (report.disasterVictims > 0) notes.push(`🔥 폭염·재난으로 ${report.disasterVictims}명이 피해를 입었어요. 대부분 세입자·저소득층이에요.`);
   if (report.fraudVictims > 0) notes.push(`🕳️ 전세사기로 ${report.fraudVictims}명이 보증금을 날렸어요.`);

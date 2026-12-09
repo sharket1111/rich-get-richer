@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { createGame, advanceYear, togglePolicy } from './sim/engine.js';
 import IntroScreen from './components/IntroScreen.jsx';
 import TopBar from './components/TopBar.jsx';
-import CityMap from './components/CityMap.jsx';
+import City3D from './components/City3D.jsx';
+import VoicePanel from './components/VoicePanel.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
 import PolicyPanel from './components/PolicyPanel.jsx';
 import EventCard from './components/EventCard.jsx';
@@ -18,8 +19,8 @@ export default function App() {
   const [tab, setTab] = useState('city'); // city | stats
   const [showReport, setShowReport] = useState(false);
 
-  const start = () => {
-    setGame(createGame());
+  const start = (seedInput = '') => {
+    setGame(createGame(seedInput));
     setTab('city');
     setShowReport(false);
     setScreen('game');
@@ -42,10 +43,15 @@ export default function App() {
       <TopBar game={game} tab={tab} onTab={setTab} />
       <main className="layout">
         <section className="main-view">
-          {tab === 'city' ? <CityMap game={game} /> : <StatsPanel game={game} />}
+          {/* 3D 도시는 탭을 바꿔도 다시 만들지 않도록 숨기기만 함 */}
+          <div hidden={tab !== 'city'}>
+            <City3D game={game} />
+          </div>
+          {tab === 'stats' && <StatsPanel game={game} />}
         </section>
         <aside className="sidebar">
           <EventCard eventId={game.eventId} year={game.year} />
+          <VoicePanel game={game} />
           <PolicyPanel game={game} onToggle={(id) => setGame((g) => togglePolicy(g, id))} />
           <button className="btn-primary next-year" onClick={nextYear} disabled={ended}>
             ▶ 1년 진행하기
@@ -56,7 +62,7 @@ export default function App() {
       {showReport && game.lastReport && !ended && (
         <YearReport report={game.lastReport} nextEventId={game.eventId} onClose={() => setShowReport(false)} />
       )}
-      {ended && <EndScreen game={game} onRestart={start} onHome={goHome} />}
+      {ended && <EndScreen game={game} onRestart={() => start(game.seedInput)} onNewWorld={() => start('')} onHome={goHome} />}
     </div>
   );
 }

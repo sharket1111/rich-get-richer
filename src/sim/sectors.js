@@ -32,4 +32,6 @@ export function housingTier(wealth) {
 export const GAME_YEARS = 10;
 export const START_YEAR = 2027;
 export const CHANGES_PER_YEAR = 2;
-export const POPULATION = 200;
+export const START_POPULATION = 500;
+export const MAX_POPULATION = 1000;
+export const MIN_POPULATION = 250;
