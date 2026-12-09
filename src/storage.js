@@ -85,6 +85,7 @@ export function addRecord(state) {
     status: state.status,
     grade: score.grade,
     total: score.total,
+    liveScore: state.score ?? 0,
     summary: summarize(state),
     history: state.history,
     final: {
@@ -99,6 +100,7 @@ export function addRecord(state) {
         c.ownsHome ? 1 : 0,
         Math.round(c.mood),
         Math.round(c.disposable),
+        c.crowded ? 1 : 0,
       ]),
       projects: state.projects,
       env: state.env,
@@ -126,7 +128,7 @@ export function deleteRecord(id) {
 // 기록 → 화면(3D 도시·그래프)에서 쓸 수 있는 게임 상태 모양으로 되돌리기
 export function recordToGame(record) {
   const f = record.final;
-  const citizens = f.citizens.map(([id, lot, wealth, sector, look, age, own, mood, disposable]) => ({
+  const citizens = f.citizens.map(([id, lot, wealth, sector, look, age, own, mood, disposable, crowded]) => ({
     id,
     lot,
     wealth,
@@ -136,6 +138,7 @@ export function recordToGame(record) {
     ownsHome: !!own,
     mood,
     disposable,
+    crowded: !!crowded,
     income: disposable,
     net: disposable,
     rent: 0,
@@ -160,6 +163,7 @@ export function recordToGame(record) {
     eventId: 'calm',
     hand: [],
     lastReport: null,
+    score: record.liveScore ?? 0,
   };
 }
 

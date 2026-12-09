@@ -54,7 +54,7 @@ export default function EndScreen({ game, onRestart, onNewWorld, onHome }) {
           <Score label="환경" value={s.envPts} sub={`청결도 ${Math.round(s.last.env ?? 0)}`} />
         </div>
         <div className="end-total">
-          종합 점수 <b>{s.total}</b>점
+          종합 점수 <b>{s.total}</b>점 · 🏆 누적 국정 점수 <b>{Math.round(game.score ?? 0).toLocaleString('ko-KR')}</b>
           <div className="muted end-sub">
             👥 인구 {s.origin.population}명 → {s.last.population}명 · 🌍 시드 <code>{game.seedInput}</code>
             {s.infinite && <div>♾️ 무한 모드는 최근 {s.span}년 성적으로 평가해요</div>}

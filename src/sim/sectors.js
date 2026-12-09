@@ -35,5 +35,6 @@ export const CHANGES_PER_YEAR = 2;
 export const HAND_SIZE = 6; // 매년 뽑는 카드 수
 export const REROLLS_PER_YEAR = 2; // 1년에 패 다시 뽑기 횟수 (정책 변경 횟수와 따로)
 export const START_POPULATION = 500;
-export const MAX_POPULATION = 1000;
+export const MAX_POPULATION = 20000; // 숫자상 상한은 사실상 없음 (컴퓨터가 버틸 수 있게 안전장치만)
+export const DISPLAY_LIMIT = 1000; // 3D로 걸어다니는 사람은 최대 1000명
 export const MIN_POPULATION = 250;

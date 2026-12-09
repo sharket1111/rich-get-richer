@@ -10,6 +10,7 @@ function candidateThoughts(c, ctx) {
   const add = (emoji, text, hint = null) => out.push({ emoji, text, hint: hint && !P.has(hint) ? hint : null });
 
   // 😣 힘든 사람들
+  if (c.crowded) add('🏚️', '단칸방에 다섯 명이 살아요... 집이 너무 부족해요', ['newTown', 'supplyHousing', 'redevelopment'][c.id % 3]);
   if (c.displacedMonths > 0) add('🏚️', '재개발 때문에 살던 동네에서 쫓겨났어요', 'publicHousing');
   if (c.wealth < 0) add('💸', '빚 이자 때문에 숨이 막혀요...', 'targetedWelfare');
   if (ctx.env < 40) add('😷', '미세먼지 때문에 숨쉬기가 힘들어요', ['renewable', 'carbonTax', 'publicTransit'][c.id % 3]);
@@ -73,15 +74,17 @@ export function topNeeds(game, world, limit = 3) {
   const counts = new Map();
   for (const c of game.citizens) {
     const list = candidateThoughts({ ...c, zone: ctx.zoneOf(c) }, { ...ctx, rich: c.wealth >= ctx.richCut });
-    const first = list.find((t) => t.hint);
+    // 필요한 정책이 있는 생각을 우선으로, 없으면 지금 가장 많이 하는 생각 그대로
+    const first = list.find((t) => t.hint) ?? list[0];
     if (!first) continue;
-    const key = first.hint;
-    const cur = counts.get(key) ?? { hint: key, count: 0, sample: first };
+    const key = first.hint ?? `text:${first.text}`;
+    const cur = counts.get(key) ?? { key, hint: first.hint, count: 0, sample: first };
     cur.count++;
     counts.set(key, cur);
   }
+  // 필요한 정책이 있는 목소리를 먼저, 그다음 가장 흔한 생각
   return [...counts.values()]
-    .sort((a, b) => b.count - a.count)
+    .sort((a, b) => (b.hint ? 1 : 0) - (a.hint ? 1 : 0) || b.count - a.count)
     .slice(0, limit)
-    .map((n) => ({ ...n, share: n.count / game.citizens.length, policy: POLICY_MAP[n.hint] }));
+    .map((n) => ({ ...n, share: n.count / game.citizens.length, policy: n.hint ? POLICY_MAP[n.hint] : null }));
 }

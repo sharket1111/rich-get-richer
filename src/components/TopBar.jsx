@@ -1,5 +1,6 @@
 import { START_YEAR } from '../sim/sectors.js';
 import { formatPct } from '../sim/stats.js';
+import InfoTip from './InfoTip.jsx';
 
 const SPEEDS = [1, 2, 4];
 
@@ -11,12 +12,12 @@ export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpe
   const month = game.status === 'playing' ? game.month + 1 : 12;
 
   const kpis = [
-    { label: '자산 지니계수', value: now.wealthGini.toFixed(3), delta: now.wealthGini - first.wealthGini, goodWhen: 'down', digits: 3 },
-    { label: '지지율', value: formatPct(now.approval, 0), delta: now.approval - first.approval, goodWhen: 'up', pct: true, danger: now.approval < 0.2 },
-    { label: '국가채무비율', value: formatPct(now.debtRatio, 0), delta: now.debtRatio - first.debtRatio, goodWhen: 'down', pct: true, danger: now.debtRatio > 1.2 },
-    { label: '실업률', value: formatPct(now.unemployment, 1), delta: now.unemployment - first.unemployment, goodWhen: 'down', pct: true },
-    { label: '인구', value: `${now.population}명`, delta: now.population - first.population, goodWhen: 'up', count: true },
-    { label: '환경 청결도', value: `${Math.round(game.env ?? 68)}`, delta: Math.round(game.env ?? 68) - Math.round(first.env ?? 68), goodWhen: 'up', count: true, unit: '', danger: (game.env ?? 68) < 35, icon: (game.env ?? 68) >= 70 ? '🌳' : (game.env ?? 68) >= 45 ? '🌫️' : '😷' },
+    { label: '자산 지니계수', info: 'wealthGini', value: now.wealthGini.toFixed(3), delta: now.wealthGini - first.wealthGini, goodWhen: 'down', digits: 3 },
+    { label: '지지율', info: 'approval', value: formatPct(now.approval, 0), delta: now.approval - first.approval, goodWhen: 'up', pct: true, danger: now.approval < 0.2 },
+    { label: '국가채무비율', info: 'debtRatio', value: formatPct(now.debtRatio, 0), delta: now.debtRatio - first.debtRatio, goodWhen: 'down', pct: true, danger: now.debtRatio > 1.2 },
+    { label: '실업률', info: 'unemployment', value: formatPct(now.unemployment, 1), delta: now.unemployment - first.unemployment, goodWhen: 'down', pct: true },
+    { label: '인구', info: 'population', value: `${now.population}명`, delta: now.population - first.population, goodWhen: 'up', count: true },
+    { label: '환경 청결도', info: 'env', align: 'right', value: `${Math.round(game.env ?? 68)}`, delta: Math.round(game.env ?? 68) - Math.round(first.env ?? 68), goodWhen: 'up', count: true, unit: '', danger: (game.env ?? 68) < 35, icon: (game.env ?? 68) >= 70 ? '🌳' : (game.env ?? 68) >= 45 ? '🌫️' : '😷' },
   ];
   const started = game.year > 0 || game.month > 0;
 
@@ -47,6 +48,19 @@ export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpe
         <span className="tc-status">{paused ? '⏸ 일시정지' : `▶ ${speed}배속`}</span>
       </div>
 
+      <div className="score-box" title="실시간 누적 국정 점수">
+        <span className="kpi-label">
+          🏆 국정 점수
+          <InfoTip id="score" />
+        </span>
+        <span className="score-value" key={Math.floor((game.score ?? 0) / 100)}>
+          {Math.round(game.score ?? 0).toLocaleString('ko-KR')}
+        </span>
+        <span className={`score-gain ${game.scoreGain >= 49 ? 'hot' : game.scoreGain < 16 ? 'cold' : ''}`}>
+          +{game.scoreGain ?? 0}/월 {game.scoreGain >= 64 ? '🔥' : game.scoreGain < 16 ? '🥶' : ''}
+        </span>
+      </div>
+
       <div className="kpis">
         {kpis.map((k) => {
           const better = k.goodWhen === 'down' ? k.delta < -1e-4 : k.delta > 1e-4;
@@ -58,6 +72,7 @@ export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpe
                 {k.danger && '⚠️ '}
                 {k.icon && `${k.icon} `}
                 {k.label}
+                <InfoTip id={k.info} align={k.align} />
               </span>
               <span className="kpi-value" key={k.value}>
                 {k.value}

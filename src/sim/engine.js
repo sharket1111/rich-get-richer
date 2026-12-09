@@ -140,6 +140,8 @@ export function createGame(seedInput = '', { years = GAME_YEARS } = {}) {
     newsSeq: 0,
     lowApprovalYears: 0,
     status: 'playing', // playing | won | impeached | bankrupt
+    score: 0, // 🏆 실시간 누적 국정 점수
+    scoreGain: 0,
     history: [],
     yearStats: emptyYearStats(),
     lastReport: null,
@@ -324,11 +326,13 @@ function startProject(state, id, params) {
       const lot = newWorld.lots[c.lot];
       if (!lot?.blocked) return c;
       used.delete(c.lot);
-      const to = findFreeLot(newWorld, used, rng.chance(0.3) ? 'rural' : 'city', 0.15, rng);
+      let to = findFreeLot(newWorld, used, rng.chance(0.3) ? 'rural' : 'city', 0.15, rng);
+      const crowded = to < 0;
+      if (crowded) to = crowdLot(next.citizens, newWorld, rng);
       if (to < 0) return c;
       used.add(to);
       displaced.push(c.id);
-      return { ...c, lot: to, mood: Math.max(0, c.mood - 15), displacedMonths: 12 };
+      return { ...c, lot: to, crowded, mood: Math.max(0, c.mood - 15), displacedMonths: 12 };
     });
     next.projects = next.projects.map((p) => (p.uid === project.uid ? { ...p, displaced } : p));
     next = pushNews(next, '🏗️', `재개발 시작! ${displaced.length}명이 공사 기간 동안 다른 동네로 이사했어요.`);
@@ -473,13 +477,14 @@ export function advanceMonth(prev) {
   // 2) 집값 = 수요와 공급: 도시 집터가 사람으로 꽉 찰수록 오르고, 남을수록 내림
   const occupancy = cityOccupancy(prev.citizens, world);
   let houseGrowth = 0.04 + 0.15 * (occupancy - 0.42) + (ev.houseGrowth ?? 0);
+  houseGrowth += 0.25 * Math.max(0, occupancy - 0.9); // 🏚️ 과밀: 집이 모자라면 집값 폭등
   houseGrowth += 0.05 * rate - 0.035 * up;
   houseGrowth -= 0.0125 * L.v('wealthTax', 'rate');
   houseGrowth -= 0.02 * L.k('publicHousing');
   houseGrowth -= 0.025 * L.s('supplyHousing');
   houseGrowth -= 0.025 * loanStrict;
   houseGrowth -= 0.0005 * L.v('speculationTax', 'rate');
-  houseGrowth = Math.max(-0.06, houseGrowth); // 한 해에 6% 넘게 폭락하진 않음
+  houseGrowth = clamp(houseGrowth, -0.06, 0.2); // 한 해에 6% 넘게 폭락하거나 20% 넘게 폭등하진 않음
   if (L.on('rentCap')) houseGrowth += 0.005;
   houseGrowth += 0.01 * L.k('greenBelt');
   const houseIndex = Math.max(15000, prev.houseIndex * Math.pow(1 + houseGrowth, MONTH));
@@ -563,10 +568,13 @@ export function advanceMonth(prev) {
   popGrowth += 0.01 * L.s('publicHousing') + 0.006 * L.s('youthJobs') + 0.006 * L.s('basicIncome') + 0.004 * L.s('targetedWelfare') + 0.004 * L.s('regionalBalance');
   popGrowth += 0.012 * L.s('childSupport') + 0.005 * L.s('healthcare') + 0.005 * L.s('supplyHousing');
   popGrowth += ((prev.env ?? 68) - 60) / 2000; // 깨끗한 나라에 사람이 모임
-  popGrowth = clamp(popGrowth, -0.06, 0.08);
+  // 🏚️ 집보다 사람이 많으면(과밀) 아이를 덜 낳고 떠나는 사람이 늘어남
+  const openLots = world.lots.filter((l) => !l.blocked).length;
+  const crowding = citizens.length / Math.max(1, openLots);
+  popGrowth -= 0.08 * Math.max(0, crowding - 0.9);
+  popGrowth = clamp(popGrowth, -0.08, 0.08);
   let popChange = Math.floor(citizens.length * popGrowth * MONTH + rng.next());
-  const freeLots = world.lots.filter((l) => !l.blocked).length;
-  popChange = clamp(popChange, MIN_POPULATION - citizens.length, Math.min(MAX_POPULATION, freeLots) - citizens.length);
+  popChange = clamp(popChange, MIN_POPULATION - citizens.length, MAX_POPULATION - citizens.length);
   let nextId = prev.nextId;
   if (popChange < 0) {
     // 가장 불만이 큰 청장년층부터 다른 나라로 떠남
@@ -576,6 +584,7 @@ export function advanceMonth(prev) {
     ys.leavers += leaving.size;
   } else if (popChange > 0) {
     const used = new Set(citizens.map((c) => c.lot));
+    const parents = citizens.filter((c) => c.age >= 45 && c.wealth > 0);
     for (let k = 0; k < popChange; k++) {
       const sector = rng.chance(0.4)
         ? 'jobless'
@@ -589,18 +598,33 @@ export function advanceMonth(prev) {
       const zone = rng.chance(RURAL_CHANCE[sector] + 0.12 * Math.min(1.4, L.s('regionalBalance'))) ? 'rural' : 'city';
       // 60%는 이 나라에서 자란 자녀 세대(부모 재산 일부를 받음 = 부모 찬스), 40%는 이민자
       let wealth = 1500 * Math.exp(rng.gaussian() * 0.7);
-      const parents = citizens.filter((c) => c.age >= 45 && c.wealth > 0);
       if (parents.length && rng.chance(0.7)) {
         const parent = parents[Math.floor(rng.next() * parents.length)];
         const gift = parent.wealth * 0.2;
         parent.wealth -= gift;
         wealth += gift;
       }
-      const lot = findFreeLot(world, used, zone, clamp(Math.log10(Math.max(wealth, 100)) / 6, 0, 1), rng);
+      let lot = findFreeLot(world, used, zone, clamp(Math.log10(Math.max(wealth, 100)) / 6, 0, 1), rng);
+      // 빈 집이 없으면 이미 사람이 사는 집에 끼어 삶 (과밀)
+      const crowded = lot < 0;
+      if (crowded) lot = crowdLot(citizens, world, rng);
       if (lot < 0) break;
       used.add(lot);
-      citizens.push(newCitizen(nextId++, { age: rng.range(22, 34), sector, skill: Math.exp(rng.gaussian() * 0.25) * (1 + 0.12 * L.s('eduSupport')), wealth, mood: 55, lot, isNew: true, look: Math.floor(rng.next() * 1e6) }));
+      citizens.push(newCitizen(nextId++, { age: rng.range(22, 34), sector, skill: Math.exp(rng.gaussian() * 0.25) * (1 + 0.12 * L.s('eduSupport')), wealth, mood: 55, lot, crowded, isNew: true, look: Math.floor(rng.next() * 1e6) }));
       ys.newcomers++;
+    }
+  }
+
+  // 3.6) 과밀 시민은 빈 집이 생기면 바로 이사감 (신도시·재개발이 해결책)
+  if (citizens.some((c) => c.crowded)) {
+    const used = new Set(citizens.filter((c) => !c.crowded).map((c) => c.lot));
+    for (const c of citizens) {
+      if (!c.crowded) continue;
+      const to = findFreeLot(world, used, 'city', 0.2, rng);
+      if (to < 0) break;
+      used.add(to);
+      c.lot = to;
+      c.crowded = false;
     }
   }
 
@@ -703,6 +727,7 @@ export function advanceMonth(prev) {
     let feel = 0;
     for (const id of L.active) feel += POLICY_MAP[id].feel({ ...c, zone }, ctx, L.k(id));
     let target = 48 + 120 * growth + feel + debtAnxiety + envFeel;
+    if (c.crowded) target -= 14; // 단칸방에 여러 명이 끼어 삶
     if (c.displacedMonths > 0) {
       target -= 15;
       c.displacedMonths -= 1;
@@ -732,6 +757,12 @@ export function advanceMonth(prev) {
   next = progressProjects(next, rng);
   const lastYearSnap = prev.history[prev.history.length - 1];
   next.live = snapshot(next, { gdpGrowth: gdp / lastYearSnap.gdp - 1, perCapitaGrowth: gdp / citizens.length / perCapita(lastYearSnap) - 1 });
+
+  // 🏆 실시간 국정 점수: 매달 "지금 나라 상태"만큼 점수가 쌓임 (잘할수록 빨리, 끝없이 오름)
+  const rating = liveRating(next.live);
+  next.scoreGain = Math.round((rating * rating) / 100);
+  next.score = (prev.score ?? 0) + next.scoreGain;
+  next.rating = rating;
 
   if (next.month >= 12) next = endYear(next, prev);
   return next;
@@ -857,7 +888,15 @@ function progressProjects(state, rng) {
   return next;
 }
 
-// 도시 집터가 얼마나 찼는지 (집값 수요·공급 계산용)
+// 과밀: 이미 사람이 사는 집 중 하나에 끼어 살기 (주로 싼 동네)
+function crowdLot(citizens, world, rng) {
+  const homes = citizens.filter((c) => c.lot >= 0 && !c.crowded && !world.lots[c.lot]?.blocked && world.lots[c.lot]?.zone === 'city');
+  if (homes.length === 0) return -1;
+  homes.sort((a, b) => world.lots[a.lot].desirability - world.lots[b.lot].desirability);
+  return homes[Math.floor(Math.pow(rng.next(), 2) * homes.length)].lot;
+}
+
+// 도시 집터가 얼마나 찼는지 (집값 수요·공급 계산용). 과밀이면 1을 넘음
 function cityOccupancy(citizens, world) {
   let cityLots = 0;
   for (const l of world.lots) if (l.zone === 'city' && !l.blocked) cityLots++;
@@ -983,12 +1022,24 @@ function snapshot(state, extra) {
     policies: [...state.activePolicies],
     env: state.env ?? 68,
     occupancy: cityOccupancy(cs, world),
+    crowded: cs.filter((c) => c.crowded).length,
+    housingCapacity: world.lots.filter((l) => !l.blocked).length,
     gdpPerCapita: state.gdp / Math.max(1, cs.length),
     ...extra,
   };
 }
 
 // ───────────────────────── 최종 평가 ─────────────────────────
+
+// 지금 이 순간의 나라 상태 (0~100). 최종 평가와 같은 기준이지만 "변화"가 아니라 "지금 수준"을 봄
+export function liveRating(snap) {
+  const giniPts = clamp((0.78 - snap.wealthGini) * 350, 0, 100);
+  const approvalPts = clamp(snap.approval * 140, 0, 100);
+  const debtPts = clamp(100 - Math.max(0, snap.debtRatio - 0.5) * 120, 0, 100);
+  const growthPts = clamp(50 + ((snap.perCapitaGrowth ?? 0.02) - 0.02) * 1000, 0, 100);
+  const envPts = clamp((snap.env ?? 60) * 1.15, 0, 100);
+  return giniPts * 0.4 + approvalPts * 0.2 + debtPts * 0.15 + growthPts * 0.1 + envPts * 0.15;
+}
 
 // 1인당 GDP (예전 기록에는 값이 없어서 계산)
 export function perCapita(snap) {

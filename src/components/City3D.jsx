@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { getWorld, BIOME, HEIGHT_SCALE, SEA_LEVEL, WORLD_SIZE, projectKey } from '../sim/world.js';
 import { worldOf } from '../sim/engine.js';
-import { HOUSING_TIERS, SECTORS, housingTier } from '../sim/sectors.js';
+import { HOUSING_TIERS, SECTORS, housingTier, DISPLAY_LIMIT } from '../sim/sectors.js';
 import { citizenThought, thoughtContext } from '../sim/thoughts.js';
 import { POLICY_MAP } from '../sim/policies.js';
 import { formatMoney } from '../sim/stats.js';
@@ -29,7 +29,8 @@ import {
 
 const N = WORLD_SIZE;
 const HALF = N / 2;
-const MAX_CITIZENS = 1000;
+const MAX_CITIZENS = DISPLAY_LIMIT; // 3D로 걸어다니는 사람 최대 수
+const MAX_LOTS = 3000; // 건물(집터) 최대 수 (신도시를 많이 지어도 충분하게)
 const MAX_BUBBLES = 12;
 
 // 타일 좌표 → 3D 좌표
@@ -161,6 +162,13 @@ export default function City3D({ game, settings, speed = 1, paused = false }) {
         <div className="legend-row">
           <span className="legend-title">
             👥 인구 {pop.toLocaleString('ko-KR')}명 <small className="muted">(도시 {pop - rural} · 시골 {rural})</small>
+            {now.crowded > 0 && (
+              <small className="crowd-warn">
+                {' '}
+                🏚️ 과밀 {now.crowded}명 (집 {now.housingCapacity}채 부족!)
+              </small>
+            )}
+            {pop > DISPLAY_LIMIT && <small className="muted"> · 🚶 3D에는 {DISPLAY_LIMIT}명만 걸어다녀요</small>}
           </span>
         </div>
         <div className="legend-row">
@@ -193,6 +201,7 @@ function CitizenTooltip({ c, world, game, x, y, wrap }) {
   const place = lot?.zone === 'rural' ? '시골 마을' : (world.cities[lot?.cityId]?.name ?? '도시');
   const thought = citizenThought({ ...c, zone: lot?.zone }, thoughtContext(game, world), 0);
   const design = DESIGN_NAMES[tier][designVariant(c.look ?? c.id, tier)];
+  const mates = game.citizens.filter((o) => o.lot === c.lot).length;
   const width = 240;
   const maxX = (wrap?.clientWidth ?? 600) - width - 8;
   return (
@@ -219,6 +228,12 @@ function CitizenTooltip({ c, world, game, x, y, wrap }) {
         <span>건물</span>
         <b>{design}</b>
       </div>
+      {mates > 1 && (
+        <div className="tip-row">
+          <span>🏚️ 과밀</span>
+          <b className="bad">{mates}명이 같이 살아요</b>
+        </div>
+      )}
       <div className="tip-row">
         <span>기분</span>
         <b>
@@ -348,7 +363,7 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
   };
 
   // ── 건물: 도형 종류별 인스턴스 메시 (창문 상자, 일반 상자, 원기둥, 지붕, 뾰족탑) ──
-  const MAX_PARTS = (MAX_CITIZENS + 200) * 4;
+  const MAX_PARTS = MAX_LOTS * 4;
   const partGeos = { win: unitBox(), plain: unitBox(), cyl: unitCylinder(), roof: unitRoof(), cone: unitCone() };
   const partMeshes = {};
   for (const type of PART_TYPES) {
@@ -366,7 +381,7 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
   // 빚더미 표시 (빨간 공)
   const debtGeo = track(new THREE.SphereGeometry(0.16, 8, 6));
   const debtMat = track(new THREE.MeshBasicMaterial({ color: '#ff4d4f' }));
-  const debtMarks = new THREE.InstancedMesh(debtGeo, debtMat, MAX_CITIZENS + 200);
+  const debtMarks = new THREE.InstancedMesh(debtGeo, debtMat, MAX_LOTS);
   debtMarks.count = 0;
   scene.add(debtMarks);
 
@@ -508,14 +523,25 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
     return null;
   };
 
+  let shown = [];
+  let lotOwner = new Map();
   const setCitizens = (list, ctx, envValue) => {
     citizens = list;
     thoughtCtx = ctx;
     env = envValue ?? env;
     rebuildBlocked();
-    const alive = new Set(list.map((c) => c.id));
-    for (const id of [...walkers.keys()]) if (!alive.has(id)) walkers.delete(id);
+    // 걸어다니는 사람은 최대 MAX_CITIZENS명 (번호 순으로 고정 → 매달 바뀌지 않음)
+    shown = list.length > MAX_CITIZENS ? [...list].sort((a, b) => a.id - b.id).slice(0, MAX_CITIZENS) : list;
+    // 건물은 집터마다 1채: 과밀로 끼어 사는 사람은 건물을 따로 안 그림
+    lotOwner = new Map();
     for (const c of list) {
+      if (c.lot < 0) continue;
+      const cur = lotOwner.get(c.lot);
+      if (!cur || (cur.crowded && !c.crowded)) lotOwner.set(c.lot, c);
+    }
+    const alive = new Set(shown.map((c) => c.id));
+    for (const id of [...walkers.keys()]) if (!alive.has(id)) walkers.delete(id);
+    for (const c of shown) {
       const w = walkers.get(c.id);
       if (c.lot < 0) continue;
       if (w && w.lot === c.lot) continue;
@@ -536,7 +562,9 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
         yaw: Math.random() * Math.PI * 2,
         phase: Math.random() * 6,
         swing: 0,
-        world: new THREE.Vector3(),
+        // 처음엔 집 앞에 서 있음 (밤이라 집에 있거나, 나갈 곳이 없어도 생각풍선은 집 위에 뜸)
+        pos: { x: (door ?? [lot.x, lot.z])[0], y: (door ?? [lot.x, lot.z])[1] },
+        world: new THREE.Vector3(wx((door ?? [lot.x, lot.z])[0]), groundY(world, lot.x, lot.z) + (door ? 0 : 1.2), wz((door ?? [lot.x, lot.z])[1])),
       });
     }
     buildingsDirty = true;
@@ -588,7 +616,7 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
     slotToCitizen = Object.fromEntries(PART_TYPES.map((t) => [t, []]));
     let debtCount = 0;
     let moving = false;
-    for (const c of citizens) {
+    for (const c of lotOwner.values()) {
       if (c.lot < 0) continue;
       const lot = world.lots[c.lot];
       const tier = housingTier(c.wealth);
@@ -641,7 +669,7 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
     const night = nightAmount;
     let k = 0;
     peopleIds.length = 0;
-    for (const c of citizens) {
+    for (const c of shown) {
       const w = walkers.get(c.id);
       if (!w) continue;
       const elderly = c.age >= 70 ? 0.6 : 1;
@@ -720,11 +748,10 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
     if (!thoughtCtx) return;
     const rect = renderer.domElement.getBoundingClientRect();
     const candidates = [];
-    for (const c of citizens) {
+    for (const c of shown) {
       if (options.focusSector && c.sector !== options.focusSector) continue;
       const w = walkers.get(c.id);
-      if (!w?.world || w.hidden || !w.pos) continue;
-      if (nightAmount > 0.5 && (c.id * 37) % 100 < nightAmount * 85) continue;
+      if (!w?.world || !w.pos) continue;
       const dist = w.world.distanceTo(camera.position);
       if (dist > 75) continue;
       v3.copy(w.world).project(camera);

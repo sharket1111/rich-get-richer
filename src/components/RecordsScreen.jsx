@@ -34,6 +34,7 @@ export default function RecordsScreen({ settings, onBack }) {
                   <span>
                     {r.yearsPlayed}년 운영 · {STATUS_TEXT[r.status] ?? r.status} · {r.total}점
                   </span>
+                  {r.liveScore != null && <span>🏆 국정 점수 {Math.round(r.liveScore).toLocaleString('ko-KR')}</span>}
                   <span className="muted small">
                     👥 {r.summary.population}명 · 지니 {r.summary.gini.toFixed(3)} · 🌳 {Math.round(r.summary.env)}
                   </span>

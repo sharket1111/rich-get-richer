@@ -11,7 +11,7 @@ export default function VoicePanel({ game }) {
       <div className="voice-head">📢 국민의 목소리</div>
       <ul>
         {needs.map((n) => (
-          <li key={n.hint}>
+          <li key={n.key}>
             <div className="voice-quote">
               {n.sample.emoji} &ldquo;{n.sample.text}&rdquo;
             </div>
@@ -20,7 +20,8 @@ export default function VoicePanel({ game }) {
                 <i style={{ width: `${Math.min(100, n.share * 250)}%` }} />
               </span>
               <span>
-                국민 <b>{Math.round(n.share * 100)}%</b> · 💡 {n.policy.emoji} {n.policy.name}
+                국민 <b>{Math.round(n.share * 100)}%</b>
+                {n.policy ? ` · 💡 ${n.policy.emoji} ${n.policy.name}` : ' · 😊 특별한 불만 없음'}
               </span>
             </div>
           </li>

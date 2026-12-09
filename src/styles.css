@@ -2104,3 +2104,155 @@ button.pcard {
   font-size: 0.75rem;
   font-weight: 500;
 }
+
+/* ───────── ❓ 용어 설명 ───────── */
+.infotip {
+  position: relative;
+  display: inline-flex;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.infotip-btn {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--text-muted);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.62rem;
+  font-weight: 900;
+  line-height: 1;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
+.infotip-btn:hover,
+.infotip-btn[aria-expanded='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.infotip-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: -10px;
+  z-index: 120;
+  width: 300px;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #10131a;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: normal;
+  animation: fade-up 0.18s ease-out;
+}
+.infotip-right {
+  left: auto;
+  right: -10px;
+}
+.infotip-title {
+  color: var(--text-primary);
+  font-size: 0.92rem;
+}
+.infotip-row {
+  display: grid;
+  gap: 2px;
+}
+.infotip-row em {
+  font-style: normal;
+  font-weight: 800;
+  color: var(--accent);
+  font-size: 0.74rem;
+}
+.infotip-row.real em {
+  color: #6aa8f2;
+}
+.infotip-row small {
+  color: var(--text-muted);
+}
+
+/* ───────── 🏆 국정 점수 ───────── */
+.score-box {
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(135deg, #3a3012, #1d1a10);
+  border: 1px solid #6b5a1e;
+  border-radius: 10px;
+  padding: 5px 12px;
+  min-width: 118px;
+}
+.score-value {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  animation: kpi-pop 0.35s ease-out;
+}
+.score-gain {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+.score-gain.hot {
+  color: var(--good);
+}
+.score-gain.cold {
+  color: var(--bad);
+}
+.score-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #3a3012, #1d1a10);
+  border: 1px solid #6b5a1e;
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+.score-banner b {
+  color: var(--accent);
+  font-size: 1.2rem;
+}
+.tile-label,
+.chart-title h3 {
+  display: inline-flex;
+  align-items: center;
+}
+
+.crowd-warn {
+  color: var(--bad);
+  font-weight: 800;
+}
+
+/* 상단 바: 지표 6개 + 점수가 한 줄에 들어가게 */
+.kpis {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.kpi {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 8px;
+}
+.kpi-label {
+  white-space: nowrap;
+  overflow: visible;
+}
+.score-box {
+  min-width: 104px;
+}
+@media (max-width: 1280px) {
+  .kpis {
+    flex-wrap: wrap;
+  }
+  .kpi {
+    flex: 1 1 96px;
+  }
+}
