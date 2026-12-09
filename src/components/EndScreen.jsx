@@ -19,7 +19,7 @@ export default function EndScreen({ game, onRestart, onNewWorld, onHome }) {
   const s = finalScore(game);
   const fail = HEADLINES[game.status];
   const years = game.history.map((h) => h.year);
-  const giniDiff = s.last.wealthGini - s.first.wealthGini;
+  const giniDiff = s.last.wealthGini - s.origin.wealthGini;
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="end-title">
@@ -43,16 +43,21 @@ export default function EndScreen({ game, onRestart, onNewWorld, onHome }) {
         )}
 
         <div className="end-scores">
-          <Score label="격차 해소" value={s.giniPts} sub={`자산 지니 ${s.first.wealthGini.toFixed(3)} → ${s.last.wealthGini.toFixed(3)}`} />
+          <Score
+            label="격차 해소"
+            value={s.giniPts}
+            sub={s.infinite ? `최근 ${s.span}년 ${s.first.wealthGini.toFixed(3)} → ${s.last.wealthGini.toFixed(3)} · 지금 수준도 반영` : `자산 지니 ${s.first.wealthGini.toFixed(3)} → ${s.last.wealthGini.toFixed(3)}`}
+          />
           <Score label="민심" value={s.approvalPts} sub={`최종 지지율 ${formatPct(s.last.approval, 0)}`} />
           <Score label="나라 살림" value={s.debtPts} sub={`채무비율 ${formatPct(s.last.debtRatio, 0)}`} />
-          <Score label="경제 성장" value={s.growthPts} sub={`연평균 ${formatPct(s.avgGrowth)}`} />
+          <Score label="경제 성장" value={s.growthPts} sub={`1인당 연평균 ${formatPct(s.avgGrowth)}${s.infinite ? ` (최근 ${s.span}년)` : ''}`} />
           <Score label="환경" value={s.envPts} sub={`청결도 ${Math.round(s.last.env ?? 0)}`} />
         </div>
         <div className="end-total">
           종합 점수 <b>{s.total}</b>점
           <div className="muted end-sub">
-            👥 인구 {s.first.population}명 → {s.last.population}명 · 🌍 시드 <code>{game.seedInput}</code>
+            👥 인구 {s.origin.population}명 → {s.last.population}명 · 🌍 시드 <code>{game.seedInput}</code>
+            {s.infinite && <div>♾️ 무한 모드는 최근 {s.span}년 성적으로 평가해요</div>}
           </div>
         </div>
 

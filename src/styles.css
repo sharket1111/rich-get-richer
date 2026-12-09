@@ -2096,3 +2096,11 @@ button.pcard {
   z-index: 60;
   margin-right: 30px;
 }
+
+.event-kicker .intensity {
+  color: var(--bad);
+}
+.stats-head h2 small {
+  font-size: 0.75rem;
+  font-weight: 500;
+}

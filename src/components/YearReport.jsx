@@ -14,7 +14,7 @@ export default function YearReport({ report, nextEventId, onClose }) {
     { label: '상위 10% 자산 비중', from: formatPct(b.top10), to: formatPct(a.top10), d: a.top10 - b.top10, good: 'down' },
     { label: '빚더미 시민', from: formatPct(b.inDebt, 0), to: formatPct(a.inDebt, 0), d: a.inDebt - b.inDebt, good: 'down' },
     { label: '실업률', from: formatPct(b.unemployment), to: formatPct(a.unemployment), d: a.unemployment - b.unemployment, good: 'down' },
-    { label: '경제 성장률', from: '', to: formatPct(a.gdpGrowth), d: a.gdpGrowth, good: 'up', single: true },
+    { label: '1인당 경제 성장률', from: '', to: formatPct(a.perCapitaGrowth ?? a.gdpGrowth), d: a.perCapitaGrowth ?? a.gdpGrowth, good: 'up', single: true },
     { label: '국가채무비율', from: formatPct(b.debtRatio, 0), to: formatPct(a.debtRatio, 0), d: a.debtRatio - b.debtRatio, good: 'down' },
     { label: '평균 집값', from: formatMoney(b.houseIndex), to: formatMoney(a.houseIndex), d: a.houseIndex - b.houseIndex, good: 'down' },
     { label: '환경 청결도', from: `${Math.round(b.env ?? 68)}`, to: `${Math.round(a.env ?? 68)}`, d: (a.env ?? 68) - (b.env ?? 68), good: 'up' },

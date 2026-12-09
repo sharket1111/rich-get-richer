@@ -11,7 +11,11 @@ export default function StatsPanel({ game }) {
   const h = game.history;
   const years = h.map((s) => s.year);
   const now = game.live ?? h[h.length - 1];
-  const first = h[0];
+  // 변동률은 "작년 대비": 해가 막 바뀐 순간(1월)이면 작년 말과 재작년 말을 비교
+  const fresh = game.month === 0 || !game.live;
+  const prev = fresh ? h[h.length - 2] : h[h.length - 1];
+  const hasPrev = !!prev;
+  const first = prev ?? now;
 
   const tiles = [
     { label: '자산 지니계수', value: now.wealthGini.toFixed(3), d: now.wealthGini - first.wealthGini, good: 'down', fmt: (d) => d.toFixed(3), hint: '0=완전 평등, 1=한 명이 독차지' },
@@ -20,15 +24,18 @@ export default function StatsPanel({ game }) {
     { label: '하위 50% 자산 비중', value: formatPct(now.bottom50), d: now.bottom50 - first.bottom50, good: 'up', fmt: (d) => `${(d * 100).toFixed(1)}%p`, hint: '절반의 국민이 가진 몫' },
     { label: '빚더미 시민', value: formatPct(now.inDebt, 0), d: now.inDebt - first.inDebt, good: 'down', fmt: (d) => `${(d * 100).toFixed(0)}%p`, hint: '순자산이 마이너스' },
     { label: '내 집 보유율', value: formatPct(now.homeOwnership, 0), d: now.homeOwnership - first.homeOwnership, good: 'up', fmt: (d) => `${(d * 100).toFixed(0)}%p`, hint: '자가 거주 비율' },
-    { label: '평균 집값', value: formatMoney(now.houseIndex), d: now.houseIndex / first.houseIndex - 1, good: 'down', fmt: (d) => `${(d * 100).toFixed(0)}%`, hint: '시작 대비 변화율' },
+    { label: '평균 집값', value: formatMoney(now.houseIndex), d: now.houseIndex / first.houseIndex - 1, good: 'down', fmt: (d) => `${(d * 100).toFixed(1)}%`, hint: '작년 대비 변화율' },
     { label: '인구', value: `${now.population}명`, d: now.population - first.population, good: 'up', fmt: (d) => `${Math.round(d)}명`, hint: '최대 1000명' },
-    { label: '경제 성장률', value: formatPct(now.gdpGrowth), d: null, hint: '올해 GDP 증가율' },
+    { label: '환경 청결도', value: `${Math.round(now.env ?? 68)}`, d: (now.env ?? 68) - (first.env ?? 68), good: 'up', fmt: (d) => d.toFixed(1), hint: '0~100, 높을수록 깨끗' },
+    { label: '1인당 경제 성장률', value: formatPct(now.perCapitaGrowth ?? now.gdpGrowth), d: null, hint: '1인당 GDP 증가율 (인구가 늘어난 효과는 뺌)' },
   ];
 
   return (
     <div className="stats">
       <div className="stats-head">
-        <h2>📊 대한민국 경제 리포트</h2>
+        <h2>
+          📊 대한민국 경제 리포트 <small className="muted">· 변동은 작년 대비</small>
+        </h2>
         <div className="seg" role="tablist">
           <button className={view === 'charts' ? 'active' : ''} onClick={() => setView('charts')}>
             그래프
@@ -48,7 +55,7 @@ export default function StatsPanel({ game }) {
               <span className="tile-label">{t.label}</span>
               <span className="tile-value">{t.value}</span>
               <span className={`tile-delta ${better ? 'good' : worse ? 'bad' : ''}`}>
-                {t.d === null ? t.hint : game.year === 0 ? '시작 시점' : `${better ? '▲ 좋아짐' : worse ? '▼ 나빠짐' : '• 그대로'} (${t.d > 0 ? '+' : ''}${t.fmt(t.d)})`}
+                {t.d === null ? t.hint : !hasPrev ? '시작 시점 (작년 기록 없음)' : `${better ? '▲ 좋아짐' : worse ? '▼ 나빠짐' : '• 그대로'} (작년 대비 ${t.d > 0 ? '+' : ''}${t.fmt(t.d)})`}
               </span>
             </div>
           );

@@ -435,7 +435,7 @@ export function advanceMonth(prev) {
 
   const rng = createRng(prev.rngState);
   const L = levels(prev);
-  const ev = EVENT_MAP[prev.eventId].mods;
+  const ev = scaleEvent(EVENT_MAP[prev.eventId].mods, eventIntensity(prev));
   const world = worldOf(prev);
   const citizens = prev.citizens.map((c) => ({ ...c }));
   const building = prev.projects.filter((p) => !p.done);
@@ -730,7 +730,8 @@ export function advanceMonth(prev) {
     envTarget,
   };
   next = progressProjects(next, rng);
-  next.live = snapshot(next, { gdpGrowth: gdp / prev.history[prev.history.length - 1].gdp - 1 });
+  const lastYearSnap = prev.history[prev.history.length - 1];
+  next.live = snapshot(next, { gdpGrowth: gdp / lastYearSnap.gdp - 1, perCapitaGrowth: gdp / citizens.length / perCapita(lastYearSnap) - 1 });
 
   if (next.month >= 12) next = endYear(next, prev);
   return next;
@@ -749,7 +750,13 @@ function endYear(next, prev) {
   const before = next.history[next.history.length - 1];
   const ys = next.yearStats;
   const state = { ...next, year: next.year + 1, month: 0 };
-  const snap = snapshot(state, { gdpGrowth: state.gdp / before.gdp - 1, deficit: ys.deficit, revenue: ys.revenue, spending: ys.spending });
+  const snap = snapshot(state, {
+    gdpGrowth: state.gdp / before.gdp - 1,
+    perCapitaGrowth: state.gdp / state.citizens.length / perCapita(before) - 1,
+    deficit: ys.deficit,
+    revenue: ys.revenue,
+    spending: ys.spending,
+  });
   state.history = [...next.history, snap];
   state.live = snap;
 
@@ -786,6 +793,23 @@ function endYear(next, prev) {
   if (snap.env < 40 && before.env >= 40) out = pushNews(out, '😷', '환경 청결도가 40 아래로 떨어졌어요! 국민 건강과 기분이 나빠져요.');
   const milestone = Math.floor(snap.population / 100) * 100;
   if (milestone > Math.floor(before.population / 100) * 100) out = pushNews(out, '👶', `인구 ${milestone}명 돌파!`);
+  return out;
+}
+
+// ♾️ 무한 모드: 10년이 지나면 나쁜 사건이 해마다 5%씩 세짐 (최대 2배)
+export function eventIntensity(state) {
+  if (state.totalYears || state.year < 10) return 1;
+  return Math.min(2, 1 + (state.year - 9) * 0.05);
+}
+
+// 사건의 나쁜 효과만 강도만큼 키움
+function scaleEvent(mods, k) {
+  if (k === 1) return mods;
+  const out = { ...mods };
+  if (mods.sectorGrowth) out.sectorGrowth = Object.fromEntries(Object.entries(mods.sectorGrowth).map(([s, g]) => [s, g < 0 ? g * k : g]));
+  for (const key of ['layoff', 'automation', 'disaster', 'fraud']) if (mods[key]) out[key] = mods[key] * k;
+  if (mods.houseGrowth > 0) out.houseGrowth = mods.houseGrowth * k;
+  if (mods.stockBoom > 0) out.stockBoom = mods.stockBoom * k; // 부자만 더 버는 것도 나쁜 효과
   return out;
 }
 
@@ -959,20 +983,34 @@ function snapshot(state, extra) {
     policies: [...state.activePolicies],
     env: state.env ?? 68,
     occupancy: cityOccupancy(cs, world),
+    gdpPerCapita: state.gdp / Math.max(1, cs.length),
     ...extra,
   };
 }
 
 // ───────────────────────── 최종 평가 ─────────────────────────
 
+// 1인당 GDP (예전 기록에는 값이 없어서 계산)
+export function perCapita(snap) {
+  return snap.gdpPerCapita ?? snap.gdp / (snap.population ?? START_POPULATION);
+}
+
+// 최종 평가
+// - 경제 성장은 1인당 GDP 기준 (인구가 늘어서 커진 건 빼고)
+// - ♾️ 무한 모드는 "최근 10년" 기준 + 격차는 지금 지니가 얼마나 낮은지도 반영
 export function finalScore(state) {
   const h = state.history;
-  const first = h[0];
+  const infinite = !state.totalYears;
+  const span = infinite ? Math.min(10, h.length - 1) : h.length - 1;
+  const origin = h[0];
+  const first = h[h.length - 1 - span] ?? origin;
   const last = h[h.length - 1];
-  const years = Math.max(1, h.length - 1);
-  const avgGrowth = Math.pow(last.gdp / first.gdp, 1 / years) - 1;
+  const years = Math.max(1, span);
+  const avgGrowth = Math.pow(perCapita(last) / perCapita(first), 1 / years) - 1;
 
-  const giniPts = clamp(50 + (first.wealthGini - last.wealthGini) * 600, 0, 100);
+  const changePts = clamp(50 + (first.wealthGini - last.wealthGini) * 600, 0, 100);
+  const levelPts = clamp((0.78 - last.wealthGini) * 350, 0, 100);
+  const giniPts = infinite ? (changePts + levelPts) / 2 : changePts;
   const approvalPts = clamp(last.approval * 100 * 1.4, 0, 100);
   const debtPts = clamp(100 - Math.max(0, last.debtRatio - 0.5) * 120, 0, 100);
   const growthPts = clamp(50 + (avgGrowth - 0.02) * 1000, 0, 100);
@@ -982,5 +1020,5 @@ export function finalScore(state) {
   if (state.status === 'impeached' || state.status === 'bankrupt') total = Math.min(total, 30);
 
   const grade = total >= 80 ? 'S' : total >= 68 ? 'A' : total >= 55 ? 'B' : total >= 40 ? 'C' : 'F';
-  return { total: Math.round(total), grade, giniPts, approvalPts, debtPts, growthPts, envPts, avgGrowth, first, last };
+  return { total: Math.round(total), grade, giniPts, approvalPts, debtPts, growthPts, envPts, avgGrowth, first, last, origin, infinite, span };
 }

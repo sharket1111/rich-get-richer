@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createGame, advanceMonth, playCard, repealPolicy, updatePolicyParams, rerollHand, retireGame } from './sim/engine.js';
+import { createGame, advanceMonth, playCard, repealPolicy, updatePolicyParams, rerollHand, retireGame, eventIntensity } from './sim/engine.js';
 import { addRecord, listRecords } from './storage.js';
 import { useSettings } from './settings.js';
 import IntroScreen from './components/IntroScreen.jsx';
@@ -146,7 +146,7 @@ export default function App() {
           )}
         </section>
         <aside className="sidebar">
-          <EventCard eventId={game.eventId} year={game.year} />
+          <EventCard eventId={game.eventId} year={game.year} totalYears={game.totalYears} intensity={eventIntensity(game)} />
           <VoicePanel game={game} />
           <ActivePolicies game={game} onOpen={(id, from) => setOpenCard({ id, from })} />
           <ProjectsPanel game={game} />

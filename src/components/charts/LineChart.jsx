@@ -20,6 +20,8 @@ export default function LineChart({ series, labels, format = (v) => v, height = 
   const x = (i) => (n <= 1 ? w / 2 : (i / (n - 1)) * w);
   const y = (v) => h - ((v - y0) / (y1 - y0)) * h;
 
+  const labelStep = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(w / 60))));
+
   const onMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - rect.left - m.left;
@@ -59,7 +61,8 @@ export default function LineChart({ series, labels, format = (v) => v, height = 
             </g>
           ))}
           {labels.map((l, i) =>
-            n <= 6 || i % 2 === 0 || i === n - 1 ? (
+            // 연도가 많으면 최대 8개 정도만 띄엄띄엄 (마지막 연도는 항상 표시, 바로 앞 라벨과 겹치면 생략)
+            (i % labelStep === 0 && (i === n - 1 || n - 1 - i >= labelStep * 0.6)) || i === n - 1 ? (
               <text key={l} x={x(i)} y={h + 18} className="axis" textAnchor="middle">
                 {l}
               </text>
