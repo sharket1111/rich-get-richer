@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import PolicyCard from './PolicyCard.jsx';
 import { POLICY_MAP, defaultParams, formatParam } from '../sim/policies.js';
-import { editCost, estimateCost } from '../sim/engine.js';
+import { canEditParams, estimateCost } from '../sim/engine.js';
 
 // 카드 상세: 수치 슬라이더 + 시행 / 수정 / 폐지
 export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRepeal, onClose }) {
@@ -14,8 +14,10 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
   const cost = estimateCost(game, id, params);
   const playing = game.status === 'playing';
   const canPlay = playing && !isActive && game.changesLeft > 0 && game.hand.includes(id);
-  const updateCost = isActive ? editCost(game, id) : 0;
-  const canUpdate = playing && changed && game.changesLeft >= updateCost;
+  // 시행 중인 정책은 그 카드가 손패에 떴을 때만 수치를 바꿀 수 있음
+  const editable = isActive ? canEditParams(game, id) : playing;
+  const inHand = game.hand.includes(id);
+  const canUpdate = editable && changed;
   const canRepeal = playing && isActive && (enactedThisYear || game.changesLeft > 0);
 
   return (
@@ -41,7 +43,7 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
                     max={pr.max}
                     step={pr.step}
                     value={params[pr.key]}
-                    disabled={!playing}
+                    disabled={!editable}
                     onChange={(e) => setParams({ ...params, [pr.key]: Number(e.target.value) })}
                   />
                   <span className="param-scale">
@@ -95,7 +97,7 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
           )}
           {isActive && (
             <button className="btn-primary" disabled={!canUpdate} onClick={() => onUpdate(id, params)}>
-              ✏️ 수치 적용 {updateCost ? '(변경 1회)' : '(무료)'}
+              ✏️ 수치 변경 (변경 1회)
             </button>
           )}
           {isActive && (
@@ -108,6 +110,10 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
           </button>
         </div>
         {!isActive && game.changesLeft <= 0 && <p className="muted small center">이번 해 변경 횟수를 다 썼어요. 내년에 낼 수 있어요.</p>}
+        {isActive && !inHand && (
+          <p className="edit-lock small center">🔒 수치를 바꾸려면 이 카드가 손패에 다시 떠야 해요. (매년 뽑기 · 🔄 다시 뽑기로 노려보세요!)</p>
+        )}
+        {isActive && inHand && game.changesLeft <= 0 && <p className="muted small center">이번 해 변경 횟수를 다 써서 수치를 바꿀 수 없어요.</p>}
         {from === 'hand' && !isActive && <p className="muted small center">💡 손패에 남은 카드는 해가 바뀌면 버려지고 새로 6장을 뽑아요.</p>}
       </div>
     </div>

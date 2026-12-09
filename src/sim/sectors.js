@@ -33,6 +33,7 @@ export const GAME_YEARS = 10;
 export const START_YEAR = 2027;
 export const CHANGES_PER_YEAR = 2;
 export const HAND_SIZE = 6; // 매년 뽑는 카드 수
+export const REROLLS_PER_YEAR = 2; // 1년에 패 다시 뽑기 횟수 (정책 변경 횟수와 따로)
 export const START_POPULATION = 500;
 export const MAX_POPULATION = 1000;
 export const MIN_POPULATION = 250;

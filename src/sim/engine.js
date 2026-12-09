@@ -3,7 +3,7 @@
 // 금액 단위: 만원, 1틱 = 1달 (12틱 = 1년). 비율은 모두 "1년 기준"으로 적고 매달 1/12씩 적용함
 
 import { createRng } from './random.js';
-import { SECTORS, WORKING_SECTORS, GAME_YEARS, START_YEAR, CHANGES_PER_YEAR, START_POPULATION, MAX_POPULATION, MIN_POPULATION, HAND_SIZE, housingTier } from './sectors.js';
+import { SECTORS, WORKING_SECTORS, GAME_YEARS, START_YEAR, CHANGES_PER_YEAR, REROLLS_PER_YEAR, START_POPULATION, MAX_POPULATION, MIN_POPULATION, HAND_SIZE, housingTier } from './sectors.js';
 import { getWorld, getEffectiveWorld, findNewTownSite, hashSeed } from './world.js';
 import { POLICIES, POLICY_MAP, defaultParams } from './policies.js';
 import { EVENT_MAP, pickEvent } from './events.js';
@@ -126,6 +126,7 @@ export function createGame(seedInput = '', { years = GAME_YEARS } = {}) {
     policyParams: {},
     hand: [],
     rerolls: 0,
+    rerollsLeft: REROLLS_PER_YEAR,
     changesLeft: CHANGES_PER_YEAR,
     enactedThisYear: [],
     repealedThisYear: [],
@@ -224,13 +225,13 @@ function findFreeLot(world, used, zone, tier, rng) {
 
 // ───────────────────────── 🃏 카드 ─────────────────────────
 
-// 덱(시행 중이 아닌 정책)에서 HAND_SIZE장 뽑기. 시드 + 연도 + 다시뽑기 횟수로 정해짐
+// 덱에서 HAND_SIZE장 뽑기. 시드 + 연도 + 다시뽑기 횟수로 정해짐
+// 시행 중인 정책도 덱에 들어 있음 → 그 카드가 손패에 뜨면 수치를 바꿀 수 있음
 function drawHand(state, exclude = []) {
   const rng = createRng((state.seed ^ (state.year * 7919 + 101)) + state.rerolls * 104729);
-  const active = new Set(state.activePolicies);
   const skip = new Set([...exclude, ...(state.repealedThisYear ?? [])]);
-  let deck = POLICIES.map((p) => p.id).filter((id) => !active.has(id) && !skip.has(id));
-  if (deck.length < HAND_SIZE) deck = POLICIES.map((p) => p.id).filter((id) => !active.has(id));
+  let deck = POLICIES.map((p) => p.id).filter((id) => !skip.has(id));
+  if (deck.length < HAND_SIZE) deck = POLICIES.map((p) => p.id).filter((id) => !(state.repealedThisYear ?? []).includes(id));
   const hand = [];
   while (hand.length < HAND_SIZE && deck.length) {
     const i = Math.floor(rng.next() * deck.length);
@@ -250,7 +251,7 @@ const PROJECT_MONTHS = { redevelopment: 12, newTown: 18 };
 
 // 손패에서 카드 내기 (수치 포함)
 export function playCard(state, id, params = defaultParams(id)) {
-  if (!canAct(state) || !state.hand.includes(id) || state.changesLeft <= 0) return state;
+  if (!canAct(state) || !state.hand.includes(id) || state.changesLeft <= 0 || state.activePolicies.includes(id)) return state;
   params = { ...defaultParams(id), ...params };
   if (POLICY_MAP[id].project) return startProject(state, id, params);
   return {
@@ -362,27 +363,27 @@ export function repealPolicy(state, id) {
   };
 }
 
-// 시행 중인 정책 수치 수정. 올해 낸 카드거나 올해 이미 한 번 수정한 카드면 공짜
+// 시행 중인 정책 수치 수정: 그 정책 카드가 손패에 떴을 때만 가능 (변경 1회 사용, 카드는 패에서 빠짐)
+export function canEditParams(state, id) {
+  return canAct(state) && state.activePolicies.includes(id) && state.hand.includes(id) && state.changesLeft > 0;
+}
+
 export function updatePolicyParams(state, id, params) {
-  if (!canAct(state) || !state.activePolicies.includes(id)) return state;
-  const free = state.enactedThisYear.includes(id) || state.modifiedThisYear.includes(id);
-  if (!free && state.changesLeft <= 0) return state;
+  if (!canEditParams(state, id)) return state;
   return {
     ...state,
+    hand: state.hand.filter((h) => h !== id),
     policyParams: { ...state.policyParams, [id]: { ...params } },
-    modifiedThisYear: free ? state.modifiedThisYear : [...state.modifiedThisYear, id],
-    changesLeft: free ? state.changesLeft : state.changesLeft - 1,
+    modifiedThisYear: [...state.modifiedThisYear, id],
+    changesLeft: state.changesLeft - 1,
   };
 }
 
-export function editCost(state, id) {
-  return state.enactedThisYear.includes(id) || state.modifiedThisYear.includes(id) ? 0 : 1;
-}
-
-// 손패 전부 바꾸기 (변경 1회 사용)
+// 손패 전부 바꾸기 (정책 변경과 따로, 1년에 REROLLS_PER_YEAR번)
 export function rerollHand(state) {
-  if (!canAct(state) || state.changesLeft <= 0) return state;
-  const next = { ...state, rerolls: state.rerolls + 1, changesLeft: state.changesLeft - 1 };
+  const left = state.rerollsLeft ?? REROLLS_PER_YEAR;
+  if (!canAct(state) || left <= 0) return state;
+  const next = { ...state, rerolls: state.rerolls + 1, rerollsLeft: left - 1 };
   next.hand = drawHand(next, state.hand);
   return next;
 }
@@ -776,6 +777,7 @@ function endYear(next, prev) {
   state.repealedThisYear = [];
   state.modifiedThisYear = [];
   state.rerolls = 0;
+  state.rerollsLeft = REROLLS_PER_YEAR;
   state.hand = state.status === 'playing' ? drawHand(state) : [];
   state.citizens = state.citizens.map((c) => (c.isNew ? { ...c, isNew: false } : c));
   if (state.status !== 'playing') return state;

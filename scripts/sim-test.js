@@ -27,11 +27,11 @@ function play(seed, plan) {
   while (s.status === 'playing') {
     if (s.month === 0) {
       // 손패에서 원하는 카드 내기
-      for (let tries = 0; tries < 3; tries++) {
+      for (let tries = 0; tries < 4; tries++) {
         const pending = want.filter(([id]) => !s.activePolicies.includes(id));
         for (const [id, params] of pending) if (s.changesLeft > 0 && s.hand.includes(id)) s = playCard(s, id, params);
         const stillPending = want.filter(([id]) => !s.activePolicies.includes(id));
-        if (s.changesLeft >= 2 && stillPending.length && !stillPending.some(([id]) => s.hand.includes(id))) s = rerollHand(s);
+        if (s.rerollsLeft > 0 && stillPending.length && !stillPending.some(([id]) => s.hand.includes(id))) s = rerollHand(s);
         else break;
       }
     }
