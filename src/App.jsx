@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createGame, advanceMonth, playCard, repealPolicy, updatePolicyParams, rerollHand } from './sim/engine.js';
+import { createGame, advanceMonth, playCard, repealPolicy, updatePolicyParams, rerollHand, retireGame } from './sim/engine.js';
+import { addRecord, listRecords } from './storage.js';
 import { useSettings } from './settings.js';
 import IntroScreen from './components/IntroScreen.jsx';
 import TopBar from './components/TopBar.jsx';
@@ -13,13 +14,21 @@ import PolicyCardModal from './components/PolicyCardModal.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import YearReport from './components/YearReport.jsx';
 import EndScreen from './components/EndScreen.jsx';
+import GameMenu from './components/GameMenu.jsx';
+import SaveSlotsModal from './components/SaveSlotsModal.jsx';
+import RecordsScreen from './components/RecordsScreen.jsx';
+import Toasts from './components/Toasts.jsx';
+import ProjectsPanel from './components/ProjectsPanel.jsx';
 
 // 전시용: 아무도 안 만지고 이 시간이 지나면 처음 화면으로 돌아감
 const IDLE_RESET_MS = 3 * 60 * 1000;
 export const SPEEDS = [1, 2, 4];
 
 export default function App() {
-  const [screen, setScreen] = useState('intro'); // intro | game
+  const [screen, setScreen] = useState('intro'); // intro | game | records
+  const [showMenu, setShowMenu] = useState(false);
+  const [slotMode, setSlotMode] = useState(null); // 'save' | 'load' | null
+  const recorded = useRef(new Set());
   const [game, setGame] = useState(null);
   const [tab, setTab] = useState('city'); // city | stats
   const [showReport, setShowReport] = useState(false);
@@ -30,10 +39,11 @@ export default function App() {
   const [settings, setSettings] = useSettings();
   const lastYear = useRef(0);
 
-  const start = (seedInput = '') => {
-    const g = createGame(seedInput);
-    lastYear.current = 0;
+  const begin = (g) => {
+    lastYear.current = g.year;
     setGame(g);
+    setShowMenu(false);
+    setSlotMode(null);
     setTab('city');
     setShowReport(false);
     setOpenCard(null);
@@ -41,10 +51,15 @@ export default function App() {
     setScreen('game');
     window.scrollTo(0, 0); // 시작 화면에서 스크롤한 위치가 남지 않게
   };
+  const start = (seedInput = '', years = 10) => {
+    const g = createGame(seedInput, { years });
+    begin({ ...g, uid: `${g.seed}-${Date.now()}` });
+  };
+  const loadState = (state) => begin({ ...state, uid: state.uid ?? `${state.seed}-${Date.now()}` });
 
   const ended = game?.status !== 'playing';
   // 창이 열려 있으면 시간이 멈춤
-  const modalOpen = showReport || !!openCard || showSettings;
+  const modalOpen = showReport || !!openCard || showSettings || showMenu || !!slotMode;
   const running = screen === 'game' && game && !paused && !modalOpen && !ended;
 
   // ⏱️ 실시간 진행: 1달씩
@@ -82,10 +97,24 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [screen]);
 
+  // 🏁 나라 운영이 끝나면 기록에 남김 (한 판에 한 번)
+  useEffect(() => {
+    if (!game || game.status === 'playing' || recorded.current.has(game.uid)) return;
+    recorded.current.add(game.uid);
+    addRecord(game);
+  }, [game]);
+
   const goHome = useCallback(() => setScreen('intro'), []);
   useIdleReset(screen === 'game', goHome);
 
-  if (screen === 'intro' || !game) return <IntroScreen onStart={start} />;
+  if (screen === 'records') return <RecordsScreen settings={settings} onBack={goHome} />;
+  if (screen === 'intro' || !game)
+    return (
+      <>
+        <IntroScreen onStart={start} onLoad={() => setSlotMode('load')} onRecords={() => setScreen('records')} recordCount={listRecords().length} />
+        {slotMode === 'load' && <SaveSlotsModal mode="load" onLoaded={loadState} onClose={() => setSlotMode(null)} />}
+      </>
+    );
 
   return (
     <div className="app">
@@ -101,19 +130,26 @@ export default function App() {
           setPaused(false);
         }}
         onSettings={() => setShowSettings(true)}
+        onMenu={() => setShowMenu(true)}
       />
+      <Toasts news={game.news ?? []} />
       <main className="layout">
         <section className="main-view">
           {/* 3D 도시는 탭을 바꿔도 다시 만들지 않도록 숨기기만 함 */}
           <div hidden={tab !== 'city'}>
             <City3D game={game} settings={settings} speed={speed} paused={paused || modalOpen} />
           </div>
-          {tab === 'stats' && <StatsPanel game={game} />}
+          {tab === 'stats' && (
+            <div className="fade-in">
+              <StatsPanel game={game} />
+            </div>
+          )}
         </section>
         <aside className="sidebar">
           <EventCard eventId={game.eventId} year={game.year} />
           <VoicePanel game={game} />
           <ActivePolicies game={game} onOpen={(id, from) => setOpenCard({ id, from })} />
+          <ProjectsPanel game={game} />
         </aside>
       </main>
 
@@ -141,6 +177,29 @@ export default function App() {
         />
       )}
       {showSettings && <SettingsModal settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
+      {showMenu && (
+        <GameMenu
+          game={game}
+          onClose={() => setShowMenu(false)}
+          onSave={() => {
+            setShowMenu(false);
+            setSlotMode('save');
+          }}
+          onLoad={() => {
+            setShowMenu(false);
+            setSlotMode('load');
+          }}
+          onRetire={() => {
+            setShowMenu(false);
+            setGame((g) => retireGame(g));
+          }}
+          onHome={() => {
+            setShowMenu(false);
+            goHome();
+          }}
+        />
+      )}
+      {slotMode && <SaveSlotsModal mode={slotMode} game={game} onLoaded={loadState} onClose={() => setSlotMode(null)} />}
       {showReport && game.lastReport && !ended && (
         <YearReport
           report={game.lastReport}

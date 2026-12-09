@@ -10,17 +10,22 @@ function candidateThoughts(c, ctx) {
   const add = (emoji, text, hint = null) => out.push({ emoji, text, hint: hint && !P.has(hint) ? hint : null });
 
   // 😣 힘든 사람들
+  if (c.displacedMonths > 0) add('🏚️', '재개발 때문에 살던 동네에서 쫓겨났어요', 'publicHousing');
   if (c.wealth < 0) add('💸', '빚 이자 때문에 숨이 막혀요...', 'targetedWelfare');
+  if (ctx.env < 40) add('😷', '미세먼지 때문에 숨쉬기가 힘들어요', ['renewable', 'carbonTax', 'publicTransit'][c.id % 3]);
+  if (!c.ownsHome && c.age < 45 && ctx.houseIndex > 70000) add('🏠', '집값이 너무 비싸서 평생 내 집은 못 살 것 같아요', ['supplyHousing', 'loanLimit', 'speculationTax'][c.id % 3]);
+  if (c.sector === 'retired' && c.wealth < 15000) add('👵', '연금이 너무 적어요', 'pensionUp');
+  if (c.age >= 26 && c.age < 38 && !c.ownsHome && c.look % 3 === 0) add('👶', '아이를 낳고 싶은데 키울 돈이 없어요', 'childSupport');
   if (c.sector === 'jobless' && c.age < 35) add('🧑‍💼', '이력서 50번 냈는데 다 떨어졌어요', 'youthJobs');
   else if (c.sector === 'jobless') add('🛋️', '일자리가 없어요... 뭘 배워야 하죠?', 'retraining');
-  if (!c.ownsHome && c.rent > c.disposable * 0.38) add('🏠', '월세가 월급의 반이에요', 'publicHousing');
+  if (!c.ownsHome && c.rent > c.disposable * 0.38) add('🏠', '월세가 월급의 반이에요', c.id % 2 ? 'publicHousing' : 'rentCap');
   if (ctx.eventId === 'heatwave' && (c.sector === 'gig' || !c.ownsHome)) add('🥵', '폭염인데 에어컨 켤 돈이 없어요', 'targetedWelfare');
   if (ctx.eventId === 'aiShock' && (c.sector === 'office' || c.sector === 'factory')) add('🤖', 'AI가 내 일을 뺏을까 봐 무서워요', 'retraining');
   if (ctx.eventId === 'jeonseFraud' && !c.ownsHome) add('🕳️', '전세 보증금 떼일까 봐 잠이 안 와요', 'publicHousing');
-  if (c.sector === 'service' && (ctx.sectorGrowth.service ?? 0) < 0.01) add('🍜', '가게에 손님이 너무 없어요', 'regionalBalance');
-  if (c.sector === 'gig') add('🛵', '배달 단가가 너무 낮아요', 'minWage');
+  if (c.sector === 'service' && (ctx.sectorGrowth.service ?? 0) < 0.01) add('🍜', '가게에 손님이 너무 없어요', c.id % 2 ? 'smeSupport' : 'regionalBalance');
+  if (c.sector === 'gig') add('🛵', '배달 단가가 너무 낮아요', c.id % 2 ? 'gigProtection' : 'minWage');
   if (c.sector === 'retired' && c.wealth < 15000) add('👴', '연금만으로는 생활이 안 돼요', 'basicIncome');
-  if (c.zone === 'rural' && c.sector !== 'retired') add('🌾', '시골엔 일자리도 병원도 없어요', 'regionalBalance');
+  if (c.zone === 'rural' && c.sector !== 'retired') add('🌾', '시골엔 일자리도 병원도 없어요', c.id % 2 ? 'healthcare' : 'regionalBalance');
   if (c.isNew) add('👶', '새로 이사 왔어요! 여기서 잘 살고 싶어요');
   if (ctx.debtRatio > 1) add('📉', '나라 빚이 너무 많아서 불안해요');
 
@@ -32,6 +37,7 @@ function candidateThoughts(c, ctx) {
   if (c.ownsHome && (ctx.houseGrowth ?? 0) > 0.06) add('🏘️', '우리 집값 또 올랐대!');
 
   // 🙂 평범
+  if (ctx.env >= 85) add('🌳', '공기가 맑아서 산책할 맛이 나요!');
   if (c.mood >= 65) add('😊', '요즘 살 만해요!');
   if (out.length === 0) add('🛒', c.mood < 40 ? '물가가 너무 올랐어요' : '오늘 저녁 뭐 먹지?');
   return out;
@@ -54,6 +60,8 @@ export function thoughtContext(game, world) {
     sectorGrowth: game.sectorGrowth ?? game.lastReport?.sectorGrowth ?? {},
     houseGrowth: game.houseGrowth ?? 0,
     debtRatio: live.debtRatio,
+    env: game.env ?? 68,
+    houseIndex: game.houseIndex,
     richCut: ws[Math.floor(ws.length * 0.1)] ?? Infinity,
     zoneOf: (c) => world.lots[c.lot]?.zone ?? 'city',
   };

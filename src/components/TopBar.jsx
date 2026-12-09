@@ -1,12 +1,13 @@
-import { GAME_YEARS, START_YEAR } from '../sim/sectors.js';
+import { START_YEAR } from '../sim/sectors.js';
 import { formatPct } from '../sim/stats.js';
 
 const SPEEDS = [1, 2, 4];
 
-export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpeed, onSettings }) {
+export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpeed, onSettings, onMenu }) {
   const now = game.live ?? game.history[game.history.length - 1];
   const first = game.history[0];
-  const year = START_YEAR + Math.min(game.year, GAME_YEARS - 1);
+  const total = game.totalYears;
+  const year = START_YEAR + (total ? Math.min(game.year, total - 1) : game.year);
   const month = game.status === 'playing' ? game.month + 1 : 12;
 
   const kpis = [
@@ -15,6 +16,7 @@ export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpe
     { label: '국가채무비율', value: formatPct(now.debtRatio, 0), delta: now.debtRatio - first.debtRatio, goodWhen: 'down', pct: true, danger: now.debtRatio > 1.2 },
     { label: '실업률', value: formatPct(now.unemployment, 1), delta: now.unemployment - first.unemployment, goodWhen: 'down', pct: true },
     { label: '인구', value: `${now.population}명`, delta: now.population - first.population, goodWhen: 'up', count: true },
+    { label: '환경 청결도', value: `${Math.round(game.env ?? 68)}`, delta: Math.round(game.env ?? 68) - Math.round(first.env ?? 68), goodWhen: 'up', count: true, unit: '', danger: (game.env ?? 68) < 35, icon: (game.env ?? 68) >= 70 ? '🌳' : (game.env ?? 68) >= 45 ? '🌫️' : '😷' },
   ];
   const started = game.year > 0 || game.month > 0;
 
@@ -23,7 +25,7 @@ export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpe
       <div className="brand">
         <span className="brand-title">부익부 빈익빈</span>
         <span className="year-badge">
-          {year}년 {month}월 <small>({Math.min(game.year + 1, GAME_YEARS)}/{GAME_YEARS}년차)</small>
+          {year}년 {month}월 <small>{total ? `(${Math.min(game.year + 1, total)}/${total}년차)` : `(${game.year + 1}년차 · ♾️)`}</small>
         </span>
         <div className="year-progress" aria-hidden="true">
           <i style={{ width: `${(game.month / 12) * 100}%` }} />
@@ -49,14 +51,17 @@ export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpe
         {kpis.map((k) => {
           const better = k.goodWhen === 'down' ? k.delta < -1e-4 : k.delta > 1e-4;
           const worse = k.goodWhen === 'down' ? k.delta > 1e-4 : k.delta < -1e-4;
-          const deltaText = k.count ? `${k.delta >= 0 ? '+' : ''}${k.delta}명` : k.pct ? `${k.delta >= 0 ? '+' : ''}${(k.delta * 100).toFixed(1)}%p` : `${k.delta >= 0 ? '+' : ''}${k.delta.toFixed(k.digits)}`;
+          const deltaText = k.count ? `${k.delta >= 0 ? '+' : ''}${k.delta}${k.unit ?? '명'}` : k.pct ? `${k.delta >= 0 ? '+' : ''}${(k.delta * 100).toFixed(1)}%p` : `${k.delta >= 0 ? '+' : ''}${k.delta.toFixed(k.digits)}`;
           return (
             <div key={k.label} className={`kpi ${k.danger ? 'kpi-danger' : ''}`}>
               <span className="kpi-label">
                 {k.danger && '⚠️ '}
+                {k.icon && `${k.icon} `}
                 {k.label}
               </span>
-              <span className="kpi-value">{k.value}</span>
+              <span className="kpi-value" key={k.value}>
+                {k.value}
+              </span>
               {started && (
                 <span className={`kpi-delta ${better ? 'good' : worse ? 'bad' : ''}`}>
                   {better ? '▲' : worse ? '▼' : '•'} {deltaText}
@@ -77,6 +82,9 @@ export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpe
         </button>
         <button className="settings-btn" onClick={onSettings} title="설정">
           ⚙️
+        </button>
+        <button className="settings-btn" onClick={onMenu} title="메뉴 (저장·불러오기)">
+          ☰
         </button>
       </nav>
     </header>

@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
-import { getWorld } from '../sim/world.js';
+import { worldOf } from '../sim/engine.js';
 import { topNeeds } from '../sim/thoughts.js';
 
 // 📢 국민의 목소리: 시민들 생각을 모아서 "지금 가장 필요한 정책" 힌트를 줌
 export default function VoicePanel({ game }) {
-  const needs = useMemo(() => topNeeds(game, getWorld(game.seed), 3), [game]);
+  const needs = useMemo(() => topNeeds(game, worldOf(game), 3), [game]);
   if (needs.length === 0) return null;
   return (
     <div className="voice-panel">

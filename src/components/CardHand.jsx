@@ -28,7 +28,7 @@ export default function CardHand({ game, onOpen, onReroll }) {
           const angle = (i - mid) * 7;
           const lift = Math.abs(i - mid) * 7;
           return (
-            <div key={id} className="hand-slot" style={{ '--angle': `${angle}deg`, '--lift': `${lift}px`, zIndex: i + 1 }}>
+            <div key={`${game.year}-${game.rerolls}-${id}`} className="hand-slot" style={{ '--angle': `${angle}deg`, '--lift': `${lift}px`, '--i': i, zIndex: i + 1 }}>
               <PolicyCard id={id} state={noChanges ? 'dim' : null} onClick={() => onOpen(id, 'hand')} />
             </div>
           );

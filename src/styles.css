@@ -1635,3 +1635,429 @@ button.pcard {
     grid-template-columns: 1fr;
   }
 }
+
+/* ───────── 🌗 밤낮 시계 · 공사 라벨 ───────── */
+.day-clock {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: rgba(14, 16, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #fff;
+  pointer-events: none;
+}
+.city-label.new-town {
+  background: rgba(10, 172, 35, 0.85);
+}
+.city-label.construction {
+  background: rgba(242, 183, 5, 0.92);
+  color: #2a1a00;
+  font-size: 0.75rem;
+}
+
+/* ═════════════ ✨ 애니메이션 & 새 화면들 ═════════════ */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 카드가 한 장씩 날아와서 패에 꽂힘 */
+  .hand-slot {
+    animation: deal 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards; /* backwards: 끝난 뒤엔 마우스 올리기 효과가 먹히게 */
+    animation-delay: calc(var(--i) * 80ms);
+  }
+  @keyframes deal {
+    from {
+      opacity: 0;
+      transform: translateY(260px) rotate(calc(var(--angle) * 4)) scale(0.6);
+    }
+  }
+  /* 낸 카드는 테이블에 쾅 */
+  .active-item {
+    animation: slam 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) backwards;
+  }
+  @keyframes slam {
+    0% {
+      opacity: 0;
+      transform: translateY(-40px) scale(1.6) rotate(-8deg);
+    }
+    70% {
+      transform: scale(0.95) rotate(1deg);
+    }
+  }
+  /* 숫자가 바뀌면 살짝 튀어오름 */
+  .kpi-value {
+    animation: kpi-pop 0.35s ease-out;
+  }
+  @keyframes kpi-pop {
+    from {
+      transform: translateY(-3px);
+      color: var(--accent);
+    }
+  }
+  /* 올해의 사건 카드 뒤집기 */
+  .event-card {
+    animation: flip-in 0.6s ease-out both;
+  }
+  @keyframes flip-in {
+    from {
+      opacity: 0;
+      transform: perspective(600px) rotateX(-70deg);
+    }
+  }
+  .fade-in {
+    animation: fade-up 0.35s ease-out both;
+  }
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+  /* 사이드 패널 순서대로 등장 */
+  .sidebar > * {
+    animation: fade-up 0.4s ease-out both;
+  }
+  .sidebar > *:nth-child(2) {
+    animation-delay: 80ms;
+  }
+  .sidebar > *:nth-child(3) {
+    animation-delay: 160ms;
+  }
+  .sidebar > *:nth-child(4) {
+    animation-delay: 240ms;
+  }
+  /* 보고서 표가 한 줄씩 나타남 */
+  .report-table tr {
+    animation: fade-up 0.3s ease-out both;
+  }
+  .report-table tr:nth-child(2) { animation-delay: 50ms; }
+  .report-table tr:nth-child(3) { animation-delay: 100ms; }
+  .report-table tr:nth-child(4) { animation-delay: 150ms; }
+  .report-table tr:nth-child(5) { animation-delay: 200ms; }
+  .report-table tr:nth-child(6) { animation-delay: 250ms; }
+  .report-table tr:nth-child(7) { animation-delay: 300ms; }
+  .report-table tr:nth-child(8) { animation-delay: 350ms; }
+  .report-table tr:nth-child(9) { animation-delay: 400ms; }
+  .report-table tr:nth-child(10) { animation-delay: 450ms; }
+  /* 엔딩: 점수 막대가 차오르고 등급 도장이 쾅 */
+  .score-bar i {
+    animation: fill 1s cubic-bezier(0.2, 0.8, 0.2, 1) both 0.3s;
+    transform-origin: left;
+  }
+  @keyframes fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  .end .grade {
+    animation: stamp 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.4) both 0.2s;
+  }
+  @keyframes stamp {
+    from {
+      opacity: 0;
+      transform: scale(3) rotate(-20deg);
+    }
+  }
+  /* 시작 화면 */
+  .intro-skyline {
+    animation: float 3s ease-in-out infinite;
+  }
+  @keyframes float {
+    50% {
+      transform: translateY(-6px);
+    }
+  }
+  .intro-card > * {
+    animation: fade-up 0.5s ease-out both;
+  }
+  .intro-card > *:nth-child(2) { animation-delay: 80ms; }
+  .intro-card > *:nth-child(3) { animation-delay: 160ms; }
+  .intro-card > *:nth-child(4) { animation-delay: 240ms; }
+  .intro-card > *:nth-child(5) { animation-delay: 320ms; }
+  /* 슬롯·기록 카드 순서대로 */
+  .slot,
+  .record-card {
+    animation: fade-up 0.35s ease-out both;
+    animation-delay: calc(var(--i) * 60ms);
+  }
+  /* 버튼 */
+  .btn-primary,
+  .btn-ghost,
+  .chip,
+  .tc-btn,
+  .menu-item {
+    transition: transform 0.12s, filter 0.15s, background 0.15s;
+  }
+  .btn-primary:hover:not(:disabled),
+  .btn-ghost:hover,
+  .menu-item:hover {
+    transform: translateY(-2px);
+  }
+  .tc-paused {
+    animation: pulse-btn 1.6s infinite;
+  }
+  @keyframes pulse-btn {
+    50% {
+      box-shadow: 0 0 0 4px rgba(255, 207, 74, 0.3);
+    }
+  }
+  .city-label.construction {
+    animation: blink 1.6s ease-in-out infinite;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.7;
+    }
+  }
+}
+
+/* 🔔 알림 토스트 */
+.toasts {
+  position: fixed;
+  top: 92px;
+  right: 18px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  max-width: 340px;
+}
+.toast {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: rgba(20, 23, 32, 0.96);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  animation: toast-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.toast.leaving {
+  animation: toast-out 0.5s ease-in forwards;
+}
+.toast-emoji {
+  font-size: 1.2rem;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(60px);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(60px);
+  }
+}
+
+/* 손패 정보를 왼쪽으로 옮겨서 범례를 안 가리게 */
+.hand-dock {
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 18px;
+}
+.hand-info {
+  flex-direction: column;
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  gap: 6px;
+}
+.city3d-wrap {
+  height: clamp(340px, calc(100vh - 380px), 760px);
+}
+
+/* 🗓️ 임기 선택 */
+.form-label {
+  font-weight: 800;
+}
+.term-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.term {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 4px;
+}
+.term small {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+.term.active {
+  border-color: var(--accent);
+  background: #2c2a22;
+}
+.intro-secondary {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.count-badge {
+  display: inline-block;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 999px;
+  padding: 0 7px;
+  font-size: 0.72rem;
+  margin-left: 4px;
+}
+
+/* 💾 슬롯 · ☰ 메뉴 */
+.slot-list,
+.menu-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+.slot,
+.record-card {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+.slot-main,
+.record-main {
+  flex: 1;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  text-align: left;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.slot-main:hover:not(:disabled),
+.record-main:hover {
+  border-color: var(--accent);
+}
+.slot.empty .slot-main {
+  opacity: 0.6;
+}
+.slot-num {
+  font-weight: 900;
+  color: var(--accent);
+  min-width: 52px;
+}
+.slot-info,
+.record-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.slot-del {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 12px;
+}
+.slot-msg {
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+}
+.menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-weight: 800;
+  text-align: left;
+}
+.menu-item small {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.menu-item.danger {
+  color: var(--bad);
+}
+
+/* 📜 기록 */
+.records {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 18px 60px;
+}
+.records-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.records-empty {
+  margin-top: 60px;
+}
+.record-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+}
+.grade-sm {
+  font-size: 1rem;
+  min-width: 0;
+  padding: 0 8px;
+}
+.record-main .grade {
+  font-size: 1.6rem;
+  min-width: 48px;
+  text-align: center;
+}
+.record-layout {
+  grid-template-columns: 1fr;
+}
+
+/* 🏗️ 개발 사업 */
+.projects-panel {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+.project-row {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+.project-bar {
+  height: 6px;
+  background: var(--surface-3);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.project-bar i {
+  display: block;
+  height: 100%;
+  background: #f2b705;
+  transition: width 0.5s;
+}
+
+/* 상단 지표 6개가 한 줄에 들어가게 */
+.kpi {
+  min-width: 92px;
+  padding: 5px 10px;
+}
+.kpi-value {
+  font-size: 1.05rem;
+}

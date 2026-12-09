@@ -98,11 +98,15 @@ export function designVariant(look, tier) {
   return h % 3;
 }
 
+// 모든 창문 재질이 같이 쓰는 값: uNight (0=낮, 1=밤) → 밤에는 창문 불이 켜짐
+export const sharedUniforms = { uNight: { value: 0 } };
+
 // 건물 재질: 셰이더로 창문 무늬를 그려줌 (높이가 바뀌어도 창문 크기는 그대로)
 export function makeWindowMaterial(withWindows) {
   const mat = new THREE.MeshLambertMaterial();
   if (!withWindows) return mat;
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = sharedUniforms.uNight;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vSide;')
       .replace(
@@ -116,14 +120,23 @@ export function makeWindowMaterial(withWindows) {
         vSide = 1.0 - abs(normal.y);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vSide;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vSide;\nuniform float uNight;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.0, 0.8, 0.45) * litWin * uNight * 1.2;`,
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         float fy = fract(vWPos.y * 2.4);
         float fx = fract((vWPos.x + vWPos.z) * 3.2);
         float win = step(0.3, fy) * step(fy, 0.72) * step(0.25, fx) * step(fx, 0.7);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.22, 0.32), win * step(0.5, vSide) * 0.72);`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.22, 0.32), win * step(0.5, vSide) * 0.72);
+        // 창문마다 랜덤으로 불이 켜짐 (밤)
+        vec2 cell = floor(vec2((vWPos.x + vWPos.z) * 3.2, vWPos.y * 2.4));
+        float rnd = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float litWin = win * step(0.5, vSide) * step(0.42, rnd);`,
       );
   };
   return mat;

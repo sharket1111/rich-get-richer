@@ -17,6 +17,7 @@ export default function YearReport({ report, nextEventId, onClose }) {
     { label: '경제 성장률', from: '', to: formatPct(a.gdpGrowth), d: a.gdpGrowth, good: 'up', single: true },
     { label: '국가채무비율', from: formatPct(b.debtRatio, 0), to: formatPct(a.debtRatio, 0), d: a.debtRatio - b.debtRatio, good: 'down' },
     { label: '평균 집값', from: formatMoney(b.houseIndex), to: formatMoney(a.houseIndex), d: a.houseIndex - b.houseIndex, good: 'down' },
+    { label: '환경 청결도', from: `${Math.round(b.env ?? 68)}`, to: `${Math.round(a.env ?? 68)}`, d: (a.env ?? 68) - (b.env ?? 68), good: 'up' },
     { label: '인구', from: `${b.population}명`, to: `${a.population}명`, d: a.population - b.population, good: 'up' },
     { label: '지지율', from: formatPct(b.approval, 0), to: formatPct(a.approval, 0), d: a.approval - b.approval, good: 'up' },
   ];
@@ -87,7 +88,7 @@ export default function YearReport({ report, nextEventId, onClose }) {
         <div className="report-next">
           <span>다음 해 전망:</span> {next.emoji} <b>{next.title}</b>
         </div>
-        <p className="muted small">🃏 새 손패 5장을 뽑았어요. 확인하면 일시정지 상태로 넘어가니까, 카드를 고르고 ▶를 눌러주세요!</p>
+        <p className="muted small">🃏 새 손패 6장을 뽑았어요. 확인하면 일시정지 상태로 넘어가니까, 카드를 고르고 ▶를 눌러주세요!</p>
         <button className="btn-primary" onClick={onClose} autoFocus>
           확인했어요 👍
         </button>

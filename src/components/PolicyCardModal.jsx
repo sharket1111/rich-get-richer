@@ -54,7 +54,11 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
             </div>
 
             <div className="card-cost">
-              {cost === null ? (
+              {p.project ? (
+                <span>
+                  🏗️ 공사비: 공사 기간 동안 총 <b>GDP의 {(cost * 100).toFixed(1)}%</b> · 카드는 한 번 쓰면 사라져요
+                </span>
+              ) : cost === null ? (
                 <span>💰 세금 정책: 나라 수입이 늘어나요</span>
               ) : (
                 <span>
@@ -86,7 +90,7 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
         <div className="card-actions">
           {!isActive && (
             <button className="btn-primary" disabled={!canPlay} onClick={() => onPlay(id, params)}>
-              🃏 이 카드 내기 (변경 1회)
+              {p.project ? '🏗️ 공사 시작하기 (변경 1회)' : '🃏 이 카드 내기 (변경 1회)'}
             </button>
           )}
           {isActive && (
@@ -104,7 +108,7 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
           </button>
         </div>
         {!isActive && game.changesLeft <= 0 && <p className="muted small center">이번 해 변경 횟수를 다 썼어요. 내년에 낼 수 있어요.</p>}
-        {from === 'hand' && !isActive && <p className="muted small center">💡 손패에 남은 카드는 해가 바뀌면 버려지고 새로 5장을 뽑아요.</p>}
+        {from === 'hand' && !isActive && <p className="muted small center">💡 손패에 남은 카드는 해가 바뀌면 버려지고 새로 6장을 뽑아요.</p>}
       </div>
     </div>
   );

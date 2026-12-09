@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
-import { getWorld, BIOME, HEIGHT_SCALE, SEA_LEVEL, WORLD_SIZE } from '../sim/world.js';
+import { getWorld, BIOME, HEIGHT_SCALE, SEA_LEVEL, WORLD_SIZE, projectKey } from '../sim/world.js';
+import { worldOf } from '../sim/engine.js';
 import { HOUSING_TIERS, SECTORS, housingTier } from '../sim/sectors.js';
 import { citizenThought, thoughtContext } from '../sim/thoughts.js';
 import { POLICY_MAP } from '../sim/policies.js';
@@ -20,6 +21,7 @@ import {
   personColors,
   partMatrix,
   personBase,
+  sharedUniforms,
 } from './three/models.js';
 
 // 🎥 3D 도시
@@ -67,6 +69,8 @@ const BIOME_COLORS = {
   [BIOME.RIVER]: '#3d86c6',
   [BIOME.ROAD]: '#4a4d55',
   [BIOME.CITY]: '#8f9298',
+  [BIOME.CONSTRUCTION]: '#9a7550',
+  [BIOME.PARK]: '#5fae4a',
 };
 
 function buildingHeight(wealth) {
@@ -80,7 +84,11 @@ function buildingHeight(wealth) {
 }
 
 export default function City3D({ game, settings, speed = 1, paused = false }) {
-  const world = useMemo(() => getWorld(game.seed), [game.seed]);
+  const baseWorld = useMemo(() => getWorld(game.seed), [game.seed]);
+  const pKey = projectKey(game.projects);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const world = useMemo(() => worldOf(game), [game.seed, pKey]);
+  const clockRef = useRef(null);
   const mountRef = useRef(null);
   const bubbleLayerRef = useRef(null);
   const labelLayerRef = useRef(null);
@@ -90,19 +98,24 @@ export default function City3D({ game, settings, speed = 1, paused = false }) {
   const [autoRotate, setAutoRotate] = useState(false);
   const [showBubbles, setShowBubbles] = useState(true);
 
-  // 3D 장면은 월드(시드)가 바뀔 때만 새로 만듦
+  // 3D 장면은 시드가 바뀔 때만 새로 만듦
   useEffect(() => {
-    const engine = createScene(mountRef.current, bubbleLayerRef.current, labelLayerRef.current, world, setHover);
+    const engine = createScene(mountRef.current, bubbleLayerRef.current, labelLayerRef.current, clockRef.current, baseWorld, setHover);
     engineRef.current = engine;
     return () => {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [world]);
+  }, [baseWorld]);
+
+  // 재개발·신도시로 지형이 바뀌면 지형만 다시 그림 (카메라는 그대로)
+  useEffect(() => {
+    engineRef.current?.setWorld(world, game.projects);
+  }, [world, baseWorld, game.projects]);
 
   // 게임 상태가 바뀌면 건물·사람·생각풍선 갱신
   useEffect(() => {
-    engineRef.current?.setCitizens(game.citizens, thoughtContext(game, world));
+    engineRef.current?.setCitizens(game.citizens, thoughtContext(game, world), game.env ?? 68);
   }, [game, world]);
 
   useEffect(() => {
@@ -137,6 +150,9 @@ export default function City3D({ game, settings, speed = 1, paused = false }) {
           <button className={showBubbles ? 'on' : ''} onClick={() => setShowBubbles((v) => !v)} aria-pressed={showBubbles} title="생각풍선 켜기/끄기">
             💭 생각
           </button>
+        </div>
+        <div className="day-clock" ref={clockRef} aria-live="off">
+          ☀️ 낮
         </div>
         <div className="cam-help">🖱️ 왼쪽 드래그 이동 · 오른쪽 드래그 회전 · 휠 줌 · ⌨️ WASD 이동 · Q/E 회전</div>
       </div>
@@ -219,7 +235,10 @@ function CitizenTooltip({ c, world, game, x, y, wrap }) {
 
 // ═════════════════════════ Three.js 장면 ═════════════════════════
 
-function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
+function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
+  let world = world0;
+  let projects = [];
+  let env = 68;
   const width = mount.clientWidth || 800;
   const height = mount.clientHeight || 500;
 
@@ -236,8 +255,12 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
 
   const camera = new THREE.PerspectiveCamera(50, width / height, 0.5, 600);
 
-  // 조명: 하늘빛 + 햇빛(그림자)
-  scene.add(new THREE.HemisphereLight('#dbeeff', '#4a5a3a', 1.1));
+  // 조명: 하늘빛 + 햇빛(그림자) + 달빛
+  const hemi = new THREE.HemisphereLight('#dbeeff', '#4a5a3a', 1.1);
+  scene.add(hemi);
+  const moon = new THREE.DirectionalLight('#8aa4ff', 0);
+  moon.position.set(60, 80, -40);
+  scene.add(moon);
   const sun = new THREE.DirectionalLight('#fff4dd', 1.6);
   sun.position.set(-60, 90, 40);
   sun.castShadow = true;
@@ -258,10 +281,8 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
     return o;
   };
 
-  // ── 지형 ──
-  const terrain = buildTerrain(world);
-  track(terrain.geometry);
-  track(terrain.material);
+  // ── 지형 (재개발·신도시로 바뀌면 다시 만듦) ──
+  let terrain = buildTerrain(world);
   terrain.receiveShadow = true;
   scene.add(terrain);
 
@@ -281,14 +302,50 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   const trees = new THREE.InstancedMesh(treeGeo, treeMat, world.trees.length);
   const m4 = new THREE.Matrix4();
   const col = new THREE.Color();
-  world.trees.forEach((t, i) => {
-    const y = groundY(world, t.x, t.z);
-    m4.makeScale(t.s, t.s, t.s).setPosition(wx(t.x), y, wz(t.z));
-    trees.setMatrixAt(i, m4);
-    trees.setColorAt(i, col.set(t.snowy ? '#5f7a5a' : i % 3 ? '#2f6b34' : '#3c7d3a'));
-  });
+  const placeTrees = () => {
+    world.trees.forEach((t, i) => {
+      const y = groundY(world, t.x, t.z);
+      m4.makeScale(t.s, t.s, t.s).setPosition(wx(t.x), y, wz(t.z));
+      trees.setMatrixAt(i, m4);
+      trees.setColorAt(i, col.set(t.snowy ? '#5f7a5a' : i % 3 ? '#2f6b34' : '#3c7d3a'));
+    });
+    trees.count = world.trees.length;
+    trees.instanceMatrix.needsUpdate = true;
+    if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
+    trees.computeBoundingSphere();
+  };
+  placeTrees();
   trees.castShadow = true;
   scene.add(trees);
+
+  // ── 🏗️ 공사장 크레인 ──
+  const craneGeo = track(unitBox());
+  const craneMat = track(new THREE.MeshLambertMaterial({ color: '#f2b705' }));
+  const cranes = new THREE.InstancedMesh(craneGeo, craneMat, 200);
+  cranes.count = 0;
+  cranes.castShadow = true;
+  scene.add(cranes);
+  const placeCranes = () => {
+    let k = 0;
+    for (const p of projects) {
+      if (p.done) continue;
+      const n = p.type === 'newTown' ? 5 : 2;
+      for (let i = 0; i < n && k < 196; i++) {
+        const a = (i / n) * Math.PI * 2 + p.x;
+        const cx = p.x + Math.cos(a) * p.r * 0.5;
+        const cz = p.z + Math.sin(a) * p.r * 0.5;
+        const y = groundY(world, cx, cz);
+        const h = 7 + (i % 3);
+        m4.makeScale(0.35, h, 0.35).setPosition(wx(cx), y, wz(cz)); // 기둥
+        cranes.setMatrixAt(k++, m4);
+        m4.makeScale(5, 0.3, 0.3).setPosition(wx(cx) + 1.6, y + h, wz(cz)); // 팔
+        cranes.setMatrixAt(k++, m4);
+      }
+    }
+    cranes.count = k;
+    cranes.instanceMatrix.needsUpdate = true;
+    cranes.computeBoundingSphere();
+  };
 
   // ── 건물: 도형 종류별 인스턴스 메시 (창문 상자, 일반 상자, 원기둥, 지붕, 뾰족탑) ──
   const MAX_PARTS = (MAX_CITIZENS + 200) * 4;
@@ -363,13 +420,45 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   window.addEventListener('keyup', onKeyUp);
 
   // ── 도시 이름표 ──
-  const labels = world.cities.map((c) => {
-    const el = document.createElement('div');
-    el.className = 'city-label';
-    el.textContent = `${c.capital ? '⭐ ' : ''}${c.name}`;
-    labelLayer.appendChild(el);
-    return { el, pos: new THREE.Vector3(wx(c.x), groundY(world, c.x, c.z) + 12, wz(c.z)) };
-  });
+  let labels = [];
+  const buildLabels = () => {
+    labels.forEach((l) => l.el.remove());
+    labels = world.cities.map((c) => {
+      const el = document.createElement('div');
+      el.className = `city-label ${c.newTown ? 'new-town' : ''}`;
+      el.textContent = `${c.capital ? '⭐ ' : c.newTown ? '🌆 ' : ''}${c.name}`;
+      labelLayer.appendChild(el);
+      return { el, pos: new THREE.Vector3(wx(c.x), groundY(world, c.x, c.z) + 12, wz(c.z)) };
+    });
+    for (const p of projects) {
+      if (p.done) continue;
+      const el = document.createElement('div');
+      el.className = 'city-label construction';
+      el.textContent = `🏗️ ${p.type === 'newTown' ? '신도시' : '재개발'} 공사 중 ${Math.round((p.elapsed / p.months) * 100)}%`;
+      labelLayer.appendChild(el);
+      labels.push({ el, pos: new THREE.Vector3(wx(p.x), groundY(world, p.x, p.z) + 10, wz(p.z)) });
+    }
+  };
+  buildLabels();
+
+  // 지형이 바뀌었을 때 (프로젝트 시작·완공)
+  const setWorld = (w, projs) => {
+    projects = projs ?? [];
+    if (w !== world) {
+      world = w;
+      scene.remove(terrain);
+      terrain.geometry.dispose();
+      terrain.material.dispose();
+      terrain = buildTerrain(world);
+      terrain.receiveShadow = true;
+      scene.add(terrain);
+      placeTrees();
+      rebuildBlocked();
+      buildingsDirty = true;
+    }
+    placeCranes();
+    buildLabels();
+  };
 
   // ── 생각풍선 DOM 풀 ──
   const bubbles = Array.from({ length: MAX_BUBBLES }, () => {
@@ -383,7 +472,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   // ── 상태 ──
   let citizens = [];
   let thoughtCtx = null;
-  let options = { focusSector: null, autoRotate: false, showBubbles: true, timeScale: 1, rotateSpeed: 1, moveSpeed: 1, zoomSpeed: 1, bubbleCount: 7, shadows: true, lowQuality: false };
+  let options = { focusSector: null, autoRotate: false, showBubbles: true, timeScale: 1, rotateSpeed: 1, moveSpeed: 1, zoomSpeed: 1, bubbleCount: 7, shadows: true, lowQuality: false, dayNight: true, dayLength: 90 };
   const heights = new Map(); // id → 현재 건물 높이 (애니메이션용)
   const walkers = new Map(); // id → { pos, target, speed, home }
   let slotToCitizen = {};
@@ -391,28 +480,88 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   let bubbleTick = 0;
   let lastBubblePick = -999;
 
-  const setCitizens = (list, ctx) => {
+  // 🚧 사람이 못 지나가는 칸: 건물이 있는 집터, 공사장, 물, 산
+  let blocked = new Uint8Array(N * N);
+  const rebuildBlocked = () => {
+    blocked = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++) {
+      const b = world.biome[i];
+      if (b === BIOME.SEA || b === BIOME.DEEP_SEA || b === BIOME.RIVER || b === BIOME.MOUNTAIN || b === BIOME.SNOW || b === BIOME.CONSTRUCTION) blocked[i] = 1;
+    }
+    for (const c of citizens) {
+      const lot = world.lots[c.lot];
+      if (lot) blocked[lot.z * N + lot.x] = 1;
+    }
+  };
+  const free = (x, z) => x > 0 && z > 0 && x < N - 1 && z < N - 1 && !blocked[z * N + x];
+
+  // 집 앞 빈 칸(현관) 찾기
+  const findDoor = (hx, hz) => {
+    for (let r = 1; r <= 3; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          if (free(hx + dx, hz + dz)) return [hx + dx, hz + dz];
+        }
+      }
+    }
+    return null;
+  };
+
+  const setCitizens = (list, ctx, envValue) => {
     citizens = list;
     thoughtCtx = ctx;
+    env = envValue ?? env;
+    rebuildBlocked();
     const alive = new Set(list.map((c) => c.id));
     for (const id of [...walkers.keys()]) if (!alive.has(id)) walkers.delete(id);
     for (const c of list) {
-      if (!walkers.has(c.id) && c.lot >= 0) {
-        const lot = world.lots[c.lot];
-        const home = new THREE.Vector2(lot.x, lot.z);
-        walkers.set(c.id, {
-          pos: home.clone().add(new THREE.Vector2(Math.random() - 0.5, Math.random() - 0.5)),
-          target: home.clone(),
-          home,
-          speed: 0.45 + Math.random() * 0.4,
-          wait: Math.random() * 3,
-          yaw: Math.random() * Math.PI * 2,
-          phase: Math.random() * 6,
-          swing: 0,
-        });
-      }
+      const w = walkers.get(c.id);
+      if (c.lot < 0) continue;
+      if (w && w.lot === c.lot) continue;
+      // 새로 온 사람이거나 이사한 사람 → 새 집 현관에서 시작
+      const lot = world.lots[c.lot];
+      const door = findDoor(lot.x, lot.z);
+      walkers.set(c.id, {
+        lot: c.lot,
+        home: [lot.x, lot.z],
+        hidden: !door, // 나갈 곳이 없으면 집 안에 있음
+        tile: door ?? [lot.x, lot.z],
+        next: door ?? [lot.x, lot.z],
+        dir: [0, 0],
+        t: 1,
+        offset: (Math.random() - 0.5) * 0.5,
+        speed: 0.7 + Math.random() * 0.5,
+        wait: Math.random() * 3,
+        yaw: Math.random() * Math.PI * 2,
+        phase: Math.random() * 6,
+        swing: 0,
+        world: new THREE.Vector3(),
+      });
     }
     buildingsDirty = true;
+  };
+
+  // 다음 칸 고르기: 집 근처 6칸 안에서, 막히지 않은 칸으로. 되도록 가던 방향 유지
+  const DIRS = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  const chooseNext = (w) => {
+    const [x, z] = w.tile;
+    const options = DIRS.filter(([dx, dz]) => {
+      const nx = x + dx;
+      const nz = z + dz;
+      return free(nx, nz) && Math.max(Math.abs(nx - w.home[0]), Math.abs(nz - w.home[1])) <= 6;
+    });
+    if (options.length === 0) return null;
+    const forward = options.find(([dx, dz]) => dx === w.dir[0] && dz === w.dir[1]);
+    const notBack = options.filter(([dx, dz]) => !(dx === -w.dir[0] && dz === -w.dir[1]));
+    if (forward && Math.random() < 0.7) return forward;
+    const pool = notBack.length ? notBack : options;
+    return pool[Math.floor(Math.random() * pool.length)];
   };
 
   const setOptions = (o) => {
@@ -489,44 +638,56 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   const partM = new THREE.Matrix4();
   const updatePeople = (dt) => {
     const ts = options.timeScale;
+    const night = nightAmount;
     let k = 0;
     peopleIds.length = 0;
     for (const c of citizens) {
       const w = walkers.get(c.id);
       if (!w) continue;
       const elderly = c.age >= 70 ? 0.6 : 1;
+      // 🌙 밤에는 사람들 대부분이 집에 들어감
+      const asleep = night > 0.5 && (c.id * 37) % 100 < night * 85;
+      if (w.hidden || asleep) continue;
       let movingNow = false;
       if (ts > 0) {
         if (w.wait > 0) w.wait -= dt * ts;
         else {
-          const dx = w.target.x - w.pos.x;
-          const dz = w.target.y - w.pos.y;
-          const d = Math.hypot(dx, dz);
-          if (d < 0.05) {
-            // 집 근처에서 다음 목적지 고르기 (물·산 위는 안 감)
-            for (let tries = 0; tries < 6; tries++) {
-              const tx = w.home.x + (Math.random() - 0.5) * 7;
-              const tz = w.home.y + (Math.random() - 0.5) * 7;
-              if (walkable(world, tx, tz)) {
-                w.target.set(tx, tz);
-                break;
-              }
+          if (w.t >= 1) {
+            // 다음 칸으로 출발 (막힌 칸은 절대 안 감 → 건물 관통 없음)
+            w.tile = w.next;
+            const d = chooseNext(w);
+            if (!d || Math.random() < 0.04) {
+              w.wait = 1 + Math.random() * 3;
+              w.next = w.tile;
+            } else {
+              w.dir = d;
+              w.next = [w.tile[0] + d[0], w.tile[1] + d[1]];
+              w.t = 0;
             }
-            w.wait = Math.random() * 3;
-          } else {
-            const step = Math.min(d, w.speed * elderly * dt * ts);
-            w.pos.x += (dx / d) * step;
-            w.pos.y += (dz / d) * step;
-            w.yaw = Math.atan2(dx, dz);
-            w.phase += step * 22;
-            movingNow = true;
+          }
+          if (w.t < 1 && (w.next[0] !== w.tile[0] || w.next[1] !== w.tile[1])) {
+            // 다음 칸이 그새 막혔으면 (새 건물) 되돌아감
+            if (!free(w.next[0], w.next[1])) {
+              w.next = w.tile;
+              w.t = 1;
+            } else {
+              const step = w.speed * elderly * dt * ts;
+              w.t = Math.min(1, w.t + step);
+              w.yaw = Math.atan2(w.dir[0], w.dir[1]);
+              w.phase += step * 22;
+              movingNow = true;
+            }
           }
         }
       }
+      const tt = Math.min(1, w.t);
+      // 칸 중심을 잇는 길 위에서, 사람마다 살짝 옆으로 비켜서 걸음
+      const px = w.tile[0] + (w.next[0] - w.tile[0]) * tt + w.dir[1] * w.offset;
+      const pz = w.tile[1] + (w.next[1] - w.tile[1]) * tt - w.dir[0] * w.offset;
+      w.pos = { x: px, y: pz };
       // 멈추면 팔다리를 천천히 제자리로
       w.swing = movingNow ? Math.sin(w.phase) * 0.7 : w.swing * 0.85;
       const y = groundY(world, w.pos.x, w.pos.y);
-      w.world = w.world ?? new THREE.Vector3();
       w.world.set(wx(w.pos.x), y, wz(w.pos.y));
 
       if (!w.colors || w.colorKey !== `${c.sector}|${Math.floor(c.age / 62)}|${c.look}`) {
@@ -562,7 +723,8 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
     for (const c of citizens) {
       if (options.focusSector && c.sector !== options.focusSector) continue;
       const w = walkers.get(c.id);
-      if (!w?.world) continue;
+      if (!w?.world || w.hidden || !w.pos) continue;
+      if (nightAmount > 0.5 && (c.id * 37) % 100 < nightAmount * 85) continue;
       const dist = w.world.distanceTo(camera.position);
       if (dist > 75) continue;
       v3.copy(w.world).project(camera);
@@ -690,6 +852,51 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   });
   ro.observe(mount);
 
+  // ── 🌗 밤낮 + 😷 환경 ──
+  let dayTime = 0.32; // 0~1 (0.25 해 뜸, 0.5 정오, 0.75 해 짐)
+  let nightAmount = 0;
+  let clockLabel = '';
+  const skyDay = new THREE.Color('#9cc9ee');
+  const skyNight = new THREE.Color('#0b1230');
+  const skySunset = new THREE.Color('#f39a5b');
+  const smog = new THREE.Color('#a8a08a');
+  const sunWarm = new THREE.Color('#ffb36b');
+  const sunWhite = new THREE.Color('#fff4dd');
+  const waterClean = new THREE.Color('#2a78c2');
+  const waterDirty = new THREE.Color('#4f6a5a');
+  const tmpC = new THREE.Color();
+  const updateSky = (dt) => {
+    if (options.dayNight) dayTime = (dayTime + (dt * options.timeScale) / options.dayLength) % 1;
+    else dayTime = 0.35;
+    const elev = Math.sin((dayTime - 0.25) * Math.PI * 2); // 해 높이 (-1~1)
+    const day = THREE.MathUtils.smoothstep(elev, -0.12, 0.25);
+    nightAmount = 1 - day;
+    const sunsetAmt = Math.max(0, 1 - Math.abs(elev) / 0.25) * 0.8;
+    const az = (dayTime - 0.25) * Math.PI * 2;
+    sun.position.set(Math.cos(az) * -110, Math.max(0.08, elev) * 120 + 8, 40);
+    sun.intensity = 1.7 * day;
+    sun.color.copy(sunWhite).lerp(sunWarm, sunsetAmt);
+    moon.intensity = 0.45 * nightAmount;
+    hemi.intensity = 0.22 + 0.88 * day;
+    sharedUniforms.uNight.value = nightAmount;
+
+    // 하늘색: 낮 ↔ 밤, 노을, 그리고 환경이 나쁘면 누렇게 뿌옘
+    const haze = Math.max(0, (60 - env) / 60);
+    tmpC.copy(skyNight).lerp(skyDay, day).lerp(skySunset, sunsetAmt * day * 0.7).lerp(smog, haze * 0.7 * (0.3 + 0.7 * day));
+    scene.background.copy(tmpC);
+    scene.fog.color.copy(tmpC);
+    scene.fog.near = 170 - haze * 130;
+    scene.fog.far = 420 - haze * 260;
+    waterMat.color.copy(waterClean).lerp(waterDirty, haze).multiplyScalar(0.35 + 0.65 * day);
+
+    const label = !options.dayNight ? '☀️ 낮 (고정)' : elev > 0.25 ? '☀️ 낮' : elev > -0.05 ? (dayTime < 0.5 ? '🌅 아침' : '🌇 저녁') : '🌙 밤';
+    const full = `${label}${haze > 0.15 ? ' · 😷 미세먼지' : ''}`;
+    if (clockEl && full !== clockLabel) {
+      clockLabel = full;
+      clockEl.textContent = full;
+    }
+  };
+
   // ── 메인 루프 ──
   let last = performance.now();
   let elapsed = 0;
@@ -749,6 +956,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
     }
     controls.update();
 
+    updateSky(dt);
     if (buildingsDirty) buildingsDirty = updateBuildings();
     updatePeople(dt);
 
@@ -765,6 +973,7 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
   return {
     setCitizens,
     setOptions,
+    setWorld,
     flyTo,
     dispose() {
       cancelAnimationFrame(raf);
@@ -774,7 +983,9 @@ function createScene(mount, bubbleLayer, labelLayer, world, onHover) {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('pointerup', onPointerUp);
       disposables.forEach((d) => d.dispose());
-      [...buildingMeshes, debtMarks, people, trees].forEach((m) => m.dispose());
+      [...buildingMeshes, debtMarks, people, trees, cranes].forEach((m) => m.dispose());
+      terrain.geometry.dispose();
+      terrain.material.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       labels.forEach((l) => l.el.remove());
@@ -801,11 +1012,6 @@ function groundY(world, x, z) {
   return Math.max(SEA_LEVEL, e) * HEIGHT_SCALE;
 }
 
-function walkable(world, x, z) {
-  if (x < 1 || z < 1 || x > N - 2 || z > N - 2) return false;
-  const b = world.biome[Math.round(z) * N + Math.round(x)];
-  return b !== BIOME.SEA && b !== BIOME.DEEP_SEA && b !== BIOME.RIVER && b !== BIOME.MOUNTAIN && b !== BIOME.SNOW;
-}
 
 // 지형 메시: 타일마다 평평한 사각형 (복셀 느낌) + 높이 차이는 옆면으로
 function buildTerrain(world) {

@@ -6,6 +6,7 @@ const SLIDERS = [
   { key: 'zoomSpeed', label: '🔍 줌 속도', min: 0.2, max: 3, step: 0.1, fmt: (v) => `${v.toFixed(1)}배` },
   { key: 'bubbleCount', label: '💭 생각풍선 개수', min: 0, max: 12, step: 1, fmt: (v) => (v === 0 ? '끔' : `최대 ${v}개`) },
   { key: 'yearSeconds', label: '⏱️ 1배속 1년 길이', min: 15, max: 120, step: 5, fmt: (v) => `${v}초` },
+  { key: 'dayLength', label: '🌗 하루(밤낮) 길이', min: 30, max: 300, step: 10, fmt: (v) => `${v}초` },
 ];
 
 export default function SettingsModal({ settings, onChange, onClose }) {
@@ -27,6 +28,10 @@ export default function SettingsModal({ settings, onChange, onClose }) {
               <b className="setting-value">{s.fmt(settings[s.key])}</b>
             </label>
           ))}
+          <label className="setting-row check">
+            <span className="setting-label">🌙 밤낮 변화</span>
+            <input type="checkbox" checked={settings.dayNight} onChange={(e) => set('dayNight', e.target.checked)} />
+          </label>
           <label className="setting-row check">
             <span className="setting-label">🌤️ 그림자</span>
             <input type="checkbox" checked={settings.shadows} onChange={(e) => set('shadows', e.target.checked)} />

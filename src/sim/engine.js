@@ -4,9 +4,18 @@
 
 import { createRng } from './random.js';
 import { SECTORS, WORKING_SECTORS, GAME_YEARS, START_YEAR, CHANGES_PER_YEAR, START_POPULATION, MAX_POPULATION, MIN_POPULATION, HAND_SIZE, housingTier } from './sectors.js';
-import { getWorld, hashSeed } from './world.js';
+import { getWorld, getEffectiveWorld, findNewTownSite, hashSeed } from './world.js';
 import { POLICIES, POLICY_MAP, defaultParams } from './policies.js';
 import { EVENT_MAP, pickEvent } from './events.js';
+
+// 프로젝트(재개발·신도시)가 반영된 지금의 월드
+export const worldOf = (state) => getEffectiveWorld(state.seed, state.projects);
+
+// 그 해의 사건: 시드와 연도만으로 정해짐 → 같은 시드면 정책을 다르게 해도, 무한 모드여도 같은 사건
+export function eventFor(seed, year) {
+  if (year === 0) return 'calm';
+  return pickEvent(createRng((seed ^ 0xe7e7) + year * 7919), year);
+}
 import { gini, topShare, bottomShare, median, deciles } from './stats.js';
 
 const START_HOUSE_PRICE = 50000; // 평균 집값 5억
@@ -54,7 +63,8 @@ function levels(state) {
 // ───────────────────────── 게임 생성 ─────────────────────────
 
 // seedInput: 마크처럼 숫자나 글자 아무거나. 비우면 랜덤
-export function createGame(seedInput = '') {
+// years: 임기 (5·10·15·20년), null이면 무한 모드
+export function createGame(seedInput = '', { years = GAME_YEARS } = {}) {
   const seed = hashSeed(seedInput);
   const world = getWorld(seed);
   const rng = createRng(seed);
@@ -98,9 +108,6 @@ export function createGame(seedInput = '') {
     c.netHist = Array(12).fill(c.net);
   });
 
-  // 10년 동안의 사건은 시드로 미리 정해둠 → 같은 시드면 정책을 다르게 해도 같은 사건이 옴
-  const eventRng = createRng(seed ^ 0xe7e7);
-  const eventPlan = Array.from({ length: GAME_YEARS }, (_, y) => pickEvent(eventRng, y));
 
   const gdp = calcGdp(citizens);
   const state = {
@@ -123,8 +130,13 @@ export function createGame(seedInput = '') {
     enactedThisYear: [],
     repealedThisYear: [],
     modifiedThisYear: [],
-    eventPlan,
-    eventId: eventPlan[0],
+    totalYears: years, // null = 무한 모드
+    eventId: eventFor(seed, 0),
+    env: 68, // 🌳 환경 청결도 (0~100)
+    projects: [], // 🏗️ 재개발·신도시
+    doneCount: 0,
+    news: [], // 🔔 알림
+    newsSeq: 0,
     lowApprovalYears: 0,
     status: 'playing', // playing | won | impeached | bankrupt
     history: [],
@@ -197,11 +209,11 @@ function assignLots(citizens, world, rng) {
 function findFreeLot(world, used, zone, tier, rng) {
   let free = [];
   world.lots.forEach((l, i) => {
-    if (!used.has(i) && l.zone === zone) free.push(i);
+    if (!used.has(i) && !l.blocked && l.zone === zone) free.push(i);
   });
   if (free.length === 0) {
     world.lots.forEach((l, i) => {
-      if (!used.has(i)) free.push(i);
+      if (!used.has(i) && !l.blocked) free.push(i);
     });
   }
   if (free.length === 0) return -1;
@@ -229,9 +241,18 @@ function drawHand(state, exclude = []) {
 
 const canAct = (state) => state.status === 'playing';
 
+function pushNews(state, emoji, text) {
+  const seq = (state.newsSeq ?? 0) + 1;
+  return { ...state, newsSeq: seq, news: [...(state.news ?? []).slice(-15), { id: seq, emoji, text }] };
+}
+
+const PROJECT_MONTHS = { redevelopment: 12, newTown: 18 };
+
 // 손패에서 카드 내기 (수치 포함)
 export function playCard(state, id, params = defaultParams(id)) {
   if (!canAct(state) || !state.hand.includes(id) || state.changesLeft <= 0) return state;
+  params = { ...defaultParams(id), ...params };
+  if (POLICY_MAP[id].project) return startProject(state, id, params);
   return {
     ...state,
     hand: state.hand.filter((h) => h !== id),
@@ -240,6 +261,80 @@ export function playCard(state, id, params = defaultParams(id)) {
     enactedThisYear: [...state.enactedThisYear, id],
     changesLeft: state.changesLeft - 1,
   };
+}
+
+// 🏗️ 개발 프로젝트 시작: 부지를 고르고 공사를 시작함. 카드는 쓰고 나면 사라짐
+function startProject(state, id, params) {
+  const world = worldOf(state);
+  const r = params.radius;
+  let site = null;
+  let cityId = null;
+  if (id === 'newTown') {
+    site = findNewTownSite(world, state.projects, r);
+  } else {
+    // 가장 가난한 사람이 몰려 있는 도시 동네를 찾음
+    const busy = state.projects.filter((p) => !p.done);
+    let bestScore = -1;
+    const poorLots = state.citizens.filter((c) => c.lot >= 0 && world.lots[c.lot].zone === 'city' && housingTier(c.wealth) <= 1).map((c) => world.lots[c.lot]);
+    for (const center of poorLots) {
+      if (busy.some((p) => Math.hypot(p.x - center.x, p.z - center.z) < p.r + r)) continue;
+      const score = poorLots.filter((l) => Math.hypot(l.x - center.x, l.z - center.z) <= r).length;
+      if (score > bestScore) {
+        bestScore = score;
+        site = { x: center.x, z: center.z };
+        cityId = center.cityId;
+      }
+    }
+  }
+  if (!site) return pushNews(state, '⚠️', `${POLICY_MAP[id].name}: 공사할 부지를 찾지 못했어요. 카드는 그대로 남아 있어요.`);
+
+  const months = PROJECT_MONTHS[id];
+  const scale = id === 'newTown' ? 0.03 * (r / 9) ** 2 : 0.012 * (r / 5) ** 2 * (1 + params.publicRatio / 100);
+  const project = {
+    uid: `${id}-${state.year}-${state.month}-${state.projects.length}`,
+    type: id,
+    x: site.x,
+    z: site.z,
+    r,
+    cityId,
+    green: params.green ?? 0,
+    publicRatio: params.publicRatio ?? 0,
+    months,
+    elapsed: 0,
+    totalCost: scale, // GDP 대비, 공사 기간 동안 나눠서 냄
+    done: false,
+    displaced: [],
+  };
+  let next = {
+    ...state,
+    hand: state.hand.filter((h) => h !== id),
+    projects: [...state.projects, project],
+    changesLeft: state.changesLeft - 1,
+    enactedThisYear: [...state.enactedThisYear, `project:${project.uid}`],
+  };
+
+  // 재개발: 구역 안 주민은 다른 곳으로 이사 (철거민)
+  if (id === 'redevelopment') {
+    const newWorld = worldOf(next);
+    const used = new Set(next.citizens.map((c) => c.lot));
+    const rng = createRng(state.seed + state.year * 31 + state.month);
+    const displaced = [];
+    next.citizens = next.citizens.map((c) => {
+      const lot = newWorld.lots[c.lot];
+      if (!lot?.blocked) return c;
+      used.delete(c.lot);
+      const to = findFreeLot(newWorld, used, rng.chance(0.3) ? 'rural' : 'city', 0.15, rng);
+      if (to < 0) return c;
+      used.add(to);
+      displaced.push(c.id);
+      return { ...c, lot: to, mood: Math.max(0, c.mood - 15), displacedMonths: 12 };
+    });
+    next.projects = next.projects.map((p) => (p.uid === project.uid ? { ...p, displaced } : p));
+    next = pushNews(next, '🏗️', `재개발 시작! ${displaced.length}명이 공사 기간 동안 다른 동네로 이사했어요.`);
+  } else {
+    next = pushNews(next, '🏗️', '신도시 공사 시작! 1년 6개월 뒤에 완공돼요.');
+  }
+  return next;
 }
 
 // 시행 중인 정책 폐지. 올해 낸 카드면 손패로 돌려받고 변경 횟수도 돌려받음 (실수 취소)
@@ -305,7 +400,24 @@ export function estimateCost(state, id, params) {
     case 'retraining':
     case 'chipSupport':
     case 'regionalBalance':
+    case 'supplyHousing':
+    case 'renewable':
+    case 'publicTransit':
+    case 'recycling':
+    case 'healthcare':
+    case 'eduSupport':
+    case 'smeSupport':
+    case 'tourism':
+    case 'startupSupport':
       return params.budget / 100;
+    case 'childSupport':
+      return (params.amount * pop * 0.25) / gdp;
+    case 'pensionUp':
+      return (params.amount * state.citizens.filter((c) => c.sector === 'retired').length) / gdp;
+    case 'newTown':
+      return 0.03 * (params.radius / 9) ** 2; // 공사 기간 전체 비용
+    case 'redevelopment':
+      return 0.012 * (params.radius / 5) ** 2 * (1 + params.publicRatio / 100);
     case 'publicHousing':
       return 0.01 * Math.pow(params.relief / 40, 1.2);
     case 'corpTaxCut':
@@ -323,8 +435,12 @@ export function advanceMonth(prev) {
   const rng = createRng(prev.rngState);
   const L = levels(prev);
   const ev = EVENT_MAP[prev.eventId].mods;
-  const world = getWorld(prev.seed);
+  const world = worldOf(prev);
   const citizens = prev.citizens.map((c) => ({ ...c }));
+  const building = prev.projects.filter((p) => !p.done);
+  const townsBuilding = building.filter((p) => p.type === 'newTown').length;
+  const loanStrict = L.on('loanLimit') ? (70 - L.v('loanLimit', 'ltv')) / 30 : 0;
+  const up = L.k('interestUp');
   const ys = { ...prev.yearStats };
 
   // 1) 산업별 성장 → K자형: 반도체는 쭉쭉, 자영업은 뒷걸음
@@ -339,17 +455,33 @@ export function advanceMonth(prev) {
     if (s === 'service' || s === 'gig') g += L.v('minWage', 'raise') / 100;
     g += (s === 'chip' ? 0.04 : s === 'office' ? 0.005 : 0) * L.s('chipSupport');
     if (s === 'factory' || s === 'service') g += 0.025 * L.s('regionalBalance');
-    g += 0.008 * rate;
+    g += 0.008 * rate - 0.008 * up;
+    if (s === 'factory') g -= 0.012 * L.k('carbonTax');
+    if (s === 'chip') g -= 0.004 * L.k('carbonTax') + 0.006 * L.k('robotTax');
+    if (s === 'factory' || s === 'chip') g += 0.004 * L.s('renewable');
+    if (s === 'service') g += 0.02 * L.s('smeSupport') + 0.02 * L.s('tourism');
+    if (s === 'gig') g += (L.v('gigProtection', 'raise') / 100) * 0.2 + 0.01 * L.s('tourism');
+    if (s === 'chip') g += 0.01 * L.s('startupSupport');
+    if (s === 'office') g += 0.005 * L.s('startupSupport');
+    g -= 0.012 * L.k('fourDayWeek');
+    if (s === 'factory') g += 0.01 * townsBuilding; // 신도시 공사 특수
     sectorGrowth[s] = g;
     sectorIndex[s] *= Math.pow(1 + g, MONTH);
   }
 
-  // 2) 집값
-  let houseGrowth = 0.04 + (ev.houseGrowth ?? 0);
-  houseGrowth += 0.05 * rate;
+  // 2) 집값 = 수요와 공급: 도시 집터가 사람으로 꽉 찰수록 오르고, 남을수록 내림
+  const occupancy = cityOccupancy(prev.citizens, world);
+  let houseGrowth = 0.04 + 0.15 * (occupancy - 0.42) + (ev.houseGrowth ?? 0);
+  houseGrowth += 0.05 * rate - 0.035 * up;
   houseGrowth -= 0.0125 * L.v('wealthTax', 'rate');
   houseGrowth -= 0.02 * L.k('publicHousing');
-  const houseIndex = prev.houseIndex * Math.pow(1 + houseGrowth, MONTH);
+  houseGrowth -= 0.025 * L.s('supplyHousing');
+  houseGrowth -= 0.025 * loanStrict;
+  houseGrowth -= 0.0005 * L.v('speculationTax', 'rate');
+  houseGrowth = Math.max(-0.06, houseGrowth); // 한 해에 6% 넘게 폭락하진 않음
+  if (L.on('rentCap')) houseGrowth += 0.005;
+  houseGrowth += 0.01 * L.k('greenBelt');
+  const houseIndex = Math.max(15000, prev.houseIndex * Math.pow(1 + houseGrowth, MONTH));
 
   // 3) 일자리 이동 (나이 들기, 해고, 자동화, 취업, 재교육, 세대교체)
   const recession = (ev.layoff ?? 0) > 0;
@@ -365,7 +497,7 @@ export function advanceMonth(prev) {
       inheritanceTaxRevenue += tax;
       c.wealth = inherited - tax;
       c.age = 22;
-      c.skill = Math.exp(rng.gaussian() * 0.25) * (inherited > 100000 ? 1.15 : 1); // 좋은 교육의 효과
+      c.skill = Math.exp(rng.gaussian() * 0.25) * (inherited > 100000 ? 1.15 : 1) * (1 + 0.12 * L.s('eduSupport')); // 좋은 교육의 효과
       c.mood = 50;
       c.look = Math.floor(rng.next() * 1e6);
       c.sector = inherited > 200000 && rng.chance(0.5) ? 'office' : 'jobless';
@@ -380,23 +512,23 @@ export function advanceMonth(prev) {
     if (c.sector === 'jobless') {
       c.joblessMonths += 1;
       let findP = 0.3;
-      if (c.age < 35) findP += 0.3 * Math.min(1.6, L.s('youthJobs'));
-      findP += 0.08 * retrain;
+      if (c.age < 35) findP += 0.3 * Math.min(1.6, L.s('youthJobs')) + 0.05 * L.s('eduSupport') + 0.1 * L.s('startupSupport');
+      findP += 0.08 * retrain + 0.06 * townsBuilding;
       if (recession) findP -= 0.08;
       if (rng.chance(monthly(findP))) {
         c.sector = rng.weighted([
           { value: 'service', weight: 0.35 },
           { value: 'gig', weight: 0.3 },
           { value: 'factory', weight: 0.2 },
-          { value: 'office', weight: 0.15 + 0.2 * retrain },
-          { value: 'chip', weight: 0.01 + 0.05 * retrain },
+          { value: 'office', weight: 0.15 + 0.2 * retrain + (c.age < 35 ? 0.1 * L.s('startupSupport') : 0) },
+          { value: 'chip', weight: 0.01 + 0.05 * retrain + (c.age < 35 ? 0.05 * L.s('startupSupport') : 0) },
         ]);
         c.joblessMonths = 0;
       }
       continue;
     }
 
-    if ((c.sector === 'office' || c.sector === 'factory') && rng.chance(monthly((ev.automation ?? 0) * (1 - 0.65 * Math.min(1, retrain))))) {
+    if ((c.sector === 'office' || c.sector === 'factory') && rng.chance(monthly((ev.automation ?? 0) * (1 - 0.65 * Math.min(1, retrain)) * (1 - 0.5 * Math.min(1, L.k('robotTax')))))) {
       c.sector = 'jobless';
       c.joblessMonths = 0;
       ys.automated++;
@@ -405,6 +537,9 @@ export function advanceMonth(prev) {
 
     let layoffP = 0.022 + (ev.layoff ?? 0);
     if (c.sector === 'service' || c.sector === 'gig') layoffP += 0.025 * Math.pow(L.k('minWage'), 1.5);
+    if (c.sector === 'service') layoffP -= 0.012 * L.s('smeSupport');
+    if (c.sector === 'gig') layoffP += 0.01 * L.k('gigProtection');
+    layoffP = Math.max(0.005, layoffP);
     if (rng.chance(monthly(layoffP))) {
       c.sector = 'jobless';
       c.joblessMonths = 0;
@@ -425,9 +560,12 @@ export function advanceMonth(prev) {
   popGrowth += houseGrowth > 0.08 ? -0.012 : houseGrowth < 0.03 ? 0.006 : 0;
   popGrowth += lastSnap.approval > 0.55 ? 0.006 : lastSnap.approval < 0.3 ? -0.01 : 0;
   popGrowth += 0.01 * L.s('publicHousing') + 0.006 * L.s('youthJobs') + 0.006 * L.s('basicIncome') + 0.004 * L.s('targetedWelfare') + 0.004 * L.s('regionalBalance');
+  popGrowth += 0.012 * L.s('childSupport') + 0.005 * L.s('healthcare') + 0.005 * L.s('supplyHousing');
+  popGrowth += ((prev.env ?? 68) - 60) / 2000; // 깨끗한 나라에 사람이 모임
   popGrowth = clamp(popGrowth, -0.06, 0.08);
   let popChange = Math.floor(citizens.length * popGrowth * MONTH + rng.next());
-  popChange = clamp(popChange, MIN_POPULATION - citizens.length, MAX_POPULATION - citizens.length);
+  const freeLots = world.lots.filter((l) => !l.blocked).length;
+  popChange = clamp(popChange, MIN_POPULATION - citizens.length, Math.min(MAX_POPULATION, freeLots) - citizens.length);
   let nextId = prev.nextId;
   if (popChange < 0) {
     // 가장 불만이 큰 청장년층부터 다른 나라로 떠남
@@ -451,16 +589,16 @@ export function advanceMonth(prev) {
       // 60%는 이 나라에서 자란 자녀 세대(부모 재산 일부를 받음 = 부모 찬스), 40%는 이민자
       let wealth = 1500 * Math.exp(rng.gaussian() * 0.7);
       const parents = citizens.filter((c) => c.age >= 45 && c.wealth > 0);
-      if (parents.length && rng.chance(0.6)) {
+      if (parents.length && rng.chance(0.7)) {
         const parent = parents[Math.floor(rng.next() * parents.length)];
-        const gift = parent.wealth * 0.12;
+        const gift = parent.wealth * 0.2;
         parent.wealth -= gift;
         wealth += gift;
       }
       const lot = findFreeLot(world, used, zone, clamp(Math.log10(Math.max(wealth, 100)) / 6, 0, 1), rng);
       if (lot < 0) break;
       used.add(lot);
-      citizens.push(newCitizen(nextId++, { age: rng.range(22, 34), sector, skill: Math.exp(rng.gaussian() * 0.25), wealth, mood: 55, lot, isNew: true, look: Math.floor(rng.next() * 1e6) }));
+      citizens.push(newCitizen(nextId++, { age: rng.range(22, 34), sector, skill: Math.exp(rng.gaussian() * 0.25) * (1 + 0.12 * L.s('eduSupport')), wealth, mood: 55, lot, isNew: true, look: Math.floor(rng.next() * 1e6) }));
       ys.newcomers++;
     }
   }
@@ -474,7 +612,9 @@ export function advanceMonth(prev) {
   const wealthTaxLine = L.v('wealthTax', 'threshold') * 10000;
   const relief = L.v('publicHousing', 'relief') / 100;
   let wealthTaxRevenue = 0;
+  let financialTaxRevenue = 0;
   let disasterVictims = 0;
+  const envDamage = 1 + Math.max(0, 60 - (prev.env ?? 68)) / 80; // 환경이 나쁘면 재난 피해가 커짐
   for (const c of citizens) {
     const w = c.wealth;
     let gain = c.saving;
@@ -485,11 +625,13 @@ export function advanceMonth(prev) {
       gain += housePart * houseGrowth;
       // 돈이 많을수록 투자수익률이 높음 → "부익부"의 핵심 원리
       const richness = clamp((Math.log10(Math.max(fin, 1)) - 4) / 2.3, 0, 1);
-      const r = 0.015 + (0.045 + stockBoom + 0.015 * rate + 0.01 * corp) * richness;
-      gain += fin * r;
+      const richPart = (0.045 + stockBoom + 0.015 * rate + 0.01 * corp) * richness * fin;
+      const finTax = Math.max(0, richPart) * (L.v('financialTax', 'rate') / 100) * 0.6;
+      financialTaxRevenue += finTax;
+      gain += fin * (0.015 + 0.005 * up) + richPart - finTax;
     } else {
       // 빚은 이자가 붙음 → "빈익빈"
-      gain += w * Math.max(0.03, 0.07 - 0.02 * rate);
+      gain += w * Math.max(0.03, 0.07 - 0.02 * rate + 0.02 * up);
     }
 
     if (wealthTaxRate > 0 && w > wealthTaxLine) {
@@ -498,7 +640,7 @@ export function advanceMonth(prev) {
       gain -= t;
     }
     if (ev.disaster && (!c.ownsHome || w < 30000)) {
-      gain -= ev.disaster * (1 - relief);
+      gain -= ev.disaster * (1 - relief) * envDamage;
       disasterVictims++;
     }
 
@@ -510,7 +652,7 @@ export function advanceMonth(prev) {
     c.wealth = next;
 
     // 내 집 마련 / 집 잃기
-    if (!c.ownsHome && c.wealth >= houseIndex * 0.4) c.ownsHome = true;
+    if (!c.ownsHome && c.wealth >= houseIndex * (0.4 + 0.25 * loanStrict)) c.ownsHome = true;
     else if (c.ownsHome && c.wealth < houseIndex * 0.12) c.ownsHome = false;
   }
   ys.disasterVictims = Math.max(ys.disasterVictims, disasterVictims);
@@ -518,9 +660,11 @@ export function advanceMonth(prev) {
   // 6) 나라 살림 (1년 기준으로 계산하고 1/12만 반영)
   const gdp = calcGdp(citizens);
   const corpTax = gdp * 0.06 * (1 - L.v('corpTaxCut', 'cut') / 100);
-  const revenue = fiscal.incomeTax + fiscal.vat + wealthTaxRevenue + corpTax + inheritanceTaxRevenue / MONTH;
+  const greenTax = gdp * (0.003 * L.k('carbonTax') + 0.002 * L.k('robotTax') + 0.0015 * L.k('speculationTax'));
+  const revenue = fiscal.incomeTax + fiscal.vat + wealthTaxRevenue + financialTaxRevenue + corpTax + greenTax + inheritanceTaxRevenue / MONTH;
   let programCost = 0;
-  for (const id of ['youthJobs', 'retraining', 'chipSupport', 'regionalBalance']) programCost += (L.v(id, 'budget') / 100) * gdp;
+  for (const id of BUDGET_POLICIES) programCost += (L.v(id, 'budget') / 100) * gdp;
+  for (const p of building) programCost += ((p.totalCost * gdp) / p.months) * 12; // 공사비 (연 환산)
   if (L.on('publicHousing')) programCost += 0.01 * Math.pow(L.k('publicHousing'), 1.2) * gdp;
   const interest = prev.debt * 0.03;
   const spending = gdp * BASE_GOV_SPENDING + fiscal.transfers + programCost + interest;
@@ -536,6 +680,18 @@ export function advanceMonth(prev) {
   const richCut = [...wealths].sort((a, b) => b - a)[Math.floor(citizens.length * 0.1)];
   const incomeCut = [...citizens.map((c) => c.income)].sort((a, b) => a - b)[Math.floor(citizens.length * 0.3)];
   const debtAnxiety = debtRatio > 0.7 ? -(debtRatio - 0.7) * 70 : 0;
+
+  // 🌳 환경 청결도: 공장·반도체·사람·관광·공사가 오염시키고, 환경 정책이 깨끗하게 함
+  const n = citizens.length;
+  const share = (sec) => citizens.filter((c) => c.sector === sec).length / n;
+  let pollution = 25 * (share('factory') / 0.18) * (1 + Math.max(0, sectorIndex.factory - 1)) + 10 * (share('chip') / 0.08) + 12 * (n / 500);
+  pollution += 4 * L.s('tourism') + 5 * townsBuilding + 2 * rate;
+  pollution += 3 * prev.projects.filter((p) => p.type === 'newTown' && p.done).reduce((sum, p) => sum + (1 - p.green / 100), 0);
+  const cleanup = 12 * L.k('carbonTax') + 12 * L.s('renewable') + 8 * L.s('publicTransit') + 6 * L.s('recycling') + 6 * L.k('greenBelt') + 3 * L.k('fourDayWeek');
+  const envTarget = clamp(115 - pollution + cleanup, 3, 100);
+  const env = clamp((prev.env ?? 68) + (envTarget - (prev.env ?? 68)) * 0.06, 0, 100);
+  const envFeel = (env - 60) * 0.2;
+
   for (const c of citizens) {
     if (!c.netHist) c.netHist = Array(12).fill(c.net);
     const yearAgo = c.netHist[0];
@@ -545,7 +701,11 @@ export function advanceMonth(prev) {
     const growth = clamp((c.net - yearAgo) / Math.max(Math.abs(yearAgo), 1500), -0.5, 0.5);
     let feel = 0;
     for (const id of L.active) feel += POLICY_MAP[id].feel({ ...c, zone }, ctx, L.k(id));
-    let target = 48 + 120 * growth + feel + debtAnxiety;
+    let target = 48 + 120 * growth + feel + debtAnxiety + envFeel;
+    if (c.displacedMonths > 0) {
+      target -= 15;
+      c.displacedMonths -= 1;
+    }
     if (c.sector === 'jobless') target -= 12;
     if (c.sector === 'jobless' && c.joblessMonths < 12) target -= 10;
     if (c.wealth < 0) target -= 10;
@@ -565,7 +725,10 @@ export function advanceMonth(prev) {
     yearStats: ys,
     sectorGrowth,
     houseGrowth,
+    env,
+    envTarget,
   };
+  next = progressProjects(next, rng);
   next.live = snapshot(next, { gdpGrowth: gdp / prev.history[prev.history.length - 1].gdp - 1 });
 
   if (next.month >= 12) next = endYear(next, prev);
@@ -592,7 +755,7 @@ function endYear(next, prev) {
   state.lowApprovalYears = snap.approval < 0.2 ? next.lowApprovalYears + 1 : 0;
   if (snap.debtRatio > 1.5) state.status = 'bankrupt';
   else if (state.lowApprovalYears >= 2) state.status = 'impeached';
-  else if (state.year >= GAME_YEARS) state.status = 'won';
+  else if (state.totalYears && state.year >= state.totalYears) state.status = 'won';
 
   state.lastReport = {
     year: START_YEAR + next.year,
@@ -606,7 +769,7 @@ function endYear(next, prev) {
     after: snap,
   };
 
-  state.eventId = state.status === 'playing' ? state.eventPlan[state.year] : 'calm';
+  state.eventId = state.status === 'playing' ? eventFor(state.seed, state.year) : 'calm';
   state.yearStats = emptyYearStats();
   state.changesLeft = CHANGES_PER_YEAR;
   state.enactedThisYear = [];
@@ -615,8 +778,69 @@ function endYear(next, prev) {
   state.rerolls = 0;
   state.hand = state.status === 'playing' ? drawHand(state) : [];
   state.citizens = state.citizens.map((c) => (c.isNew ? { ...c, isNew: false } : c));
-  return state;
+  if (state.status !== 'playing') return state;
+  const ev = EVENT_MAP[state.eventId];
+  let out = pushNews(state, ev.emoji, `${START_YEAR + state.year}년 올해의 상황: ${ev.title}`);
+  if (snap.env < 40 && before.env >= 40) out = pushNews(out, '😷', '환경 청결도가 40 아래로 떨어졌어요! 국민 건강과 기분이 나빠져요.');
+  const milestone = Math.floor(snap.population / 100) * 100;
+  if (milestone > Math.floor(before.population / 100) * 100) out = pushNews(out, '👶', `인구 ${milestone}명 돌파!`);
+  return out;
 }
+
+// 무한 모드에서 "여기까지 하고 은퇴" → 최종 평가
+export function retireGame(state) {
+  if (state.status !== 'playing') return state;
+  return { ...state, status: 'retired' };
+}
+
+// 공사 진행 + 완공 처리
+function progressProjects(state, rng) {
+  if (!state.projects.some((p) => !p.done)) return state;
+  let next = state;
+  let doneCount = state.doneCount ?? 0;
+  const projects = state.projects.map((p) => {
+    if (p.done) return p;
+    const elapsed = p.elapsed + 1;
+    if (elapsed < p.months) return { ...p, elapsed };
+    return { ...p, elapsed, done: true, doneSeq: doneCount++ };
+  });
+  const finished = projects.filter((p, i) => p.done && !state.projects[i].done);
+  next = { ...next, projects, doneCount };
+  for (const p of finished) {
+    if (p.type === 'newTown') {
+      const w = worldOf(next);
+      next = pushNews(next, '🌆', `${w.cities[w.cities.length - 1]?.name ?? '신도시'} 완공! 새 집터 ${w.lots.filter((l) => l.cityId === w.cities.length - 1).length}곳이 생겼어요.`);
+    } else {
+      // 공공임대 비율만큼 철거민이 새 동네로 돌아옴
+      const w = worldOf(next);
+      const used = new Set(next.citizens.map((c) => c.lot));
+      const area = w.lots.map((l, i) => ({ l, i })).filter(({ l, i }) => l.redeveloped && !used.has(i) && Math.hypot(l.x - p.x, l.z - p.z) <= p.r + 1);
+      const back = new Set(p.displaced.slice(0, Math.round(p.displaced.length * (p.publicRatio / 100))));
+      let k = 0;
+      next = {
+        ...next,
+        citizens: next.citizens.map((c) => {
+          if (!back.has(c.id) || k >= area.length) return c;
+          const to = area[k++].i;
+          return { ...c, lot: to, mood: Math.min(100, c.mood + 10), displacedMonths: 0 };
+        }),
+      };
+      next = pushNews(next, '🏙️', `재개발 완공! 새 집터가 생겼고, 철거민 ${k}명이 공공임대로 돌아왔어요.`);
+    }
+  }
+  return next;
+}
+
+// 도시 집터가 얼마나 찼는지 (집값 수요·공급 계산용)
+function cityOccupancy(citizens, world) {
+  let cityLots = 0;
+  for (const l of world.lots) if (l.zone === 'city' && !l.blocked) cityLots++;
+  let cityPeople = 0;
+  for (const c of citizens) if (world.lots[c.lot]?.zone === 'city') cityPeople++;
+  return cityPeople / Math.max(1, cityLots);
+}
+
+const BUDGET_POLICIES = ['youthJobs', 'retraining', 'chipSupport', 'regionalBalance', 'supplyHousing', 'renewable', 'publicTransit', 'recycling', 'healthcare', 'eduSupport', 'smeSupport', 'tourism', 'startupSupport'];
 
 // ───────────────────────── 내부 계산 ─────────────────────────
 
@@ -638,15 +862,20 @@ function computeIncomes(citizens, sectorIndex, L, houseIndex) {
   const basic = L.v('basicIncome', 'amount');
   const targeted = L.v('targetedWelfare', 'amount');
   const relief = L.v('publicHousing', 'relief') / 100;
+  const pensionUp = L.v('pensionUp', 'amount');
+  const child = L.v('childSupport', 'amount');
+  const rentCut = L.on('rentCap') ? ((10 - L.v('rentCap', 'cap')) / 10) * 0.3 : 0;
 
   for (const c of citizens) {
     const tax = c.sector === 'retired' ? 0 : progressiveTax(c.income, extraTop);
     let benefit = c.sector === 'jobless' ? BASE_JOBLESS_SUPPORT : 0;
     benefit += basic;
     if (targeted && c.income <= incomeCut) benefit += targeted;
+    if (c.sector === 'retired') benefit += pensionUp;
+    if (child && c.age >= 25 && c.age < 42 && c.look % 5 < 2) benefit += child; // 아이 키우는 집 (약 40%)
 
     // 소득이 낮을수록 더 싸고 좁은 집에 삶 (반지하·고시원)
-    const rent = c.ownsHome ? 0 : houseIndex * 0.035 * clamp(c.income / 6000, 0.3, 1) * (1 - relief);
+    const rent = c.ownsHome ? 0 : houseIndex * 0.035 * clamp(c.income / 6000, 0.3, 1) * (1 - relief) * (1 - rentCut);
     c.disposable = c.income - tax + benefit;
     c.net = c.disposable - rent;
     const consumption = Math.min(Math.max(c.net, 0), LIVING_COST) + 0.55 * Math.max(0, c.net - LIVING_COST);
@@ -695,7 +924,7 @@ function clamp(x, lo, hi) {
 // 통계 요약 (그래프·상단 지표용)
 function snapshot(state, extra) {
   const cs = state.citizens;
-  const world = getWorld(state.seed);
+  const world = worldOf(state);
   const wealths = cs.map((c) => c.wealth);
   const nets = cs.map((c) => c.disposable);
   const labor = cs.filter((c) => c.sector !== 'retired');
@@ -726,6 +955,8 @@ function snapshot(state, extra) {
     sectorCounts,
     tierCounts,
     policies: [...state.activePolicies],
+    env: state.env ?? 68,
+    occupancy: cityOccupancy(cs, world),
     ...extra,
   };
 }
@@ -743,10 +974,11 @@ export function finalScore(state) {
   const approvalPts = clamp(last.approval * 100 * 1.4, 0, 100);
   const debtPts = clamp(100 - Math.max(0, last.debtRatio - 0.5) * 120, 0, 100);
   const growthPts = clamp(50 + (avgGrowth - 0.02) * 1000, 0, 100);
+  const envPts = clamp((last.env ?? 60) * 1.15, 0, 100);
 
-  let total = giniPts * 0.45 + approvalPts * 0.25 + debtPts * 0.15 + growthPts * 0.15;
+  let total = giniPts * 0.4 + approvalPts * 0.2 + debtPts * 0.15 + growthPts * 0.1 + envPts * 0.15;
   if (state.status === 'impeached' || state.status === 'bankrupt') total = Math.min(total, 30);
 
   const grade = total >= 80 ? 'S' : total >= 68 ? 'A' : total >= 55 ? 'B' : total >= 40 ? 'C' : 'F';
-  return { total: Math.round(total), grade, giniPts, approvalPts, debtPts, growthPts, avgGrowth, first, last };
+  return { total: Math.round(total), grade, giniPts, approvalPts, debtPts, growthPts, envPts, avgGrowth, first, last };
 }

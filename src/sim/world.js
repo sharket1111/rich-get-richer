@@ -21,6 +21,8 @@ export const BIOME = {
   RIVER: 9,
   ROAD: 10,
   CITY: 11,
+  CONSTRUCTION: 12, // 공사장
+  PARK: 13, // 신도시 공원
 };
 
 const CITY_NAMES = ['한빛시', '새솔시', '누리시', '가람시', '별빛시', '푸른시', '다온시', '하람시'];
@@ -343,4 +345,129 @@ export function tileY(world, x, z) {
   const xi = Math.max(0, Math.min(N - 1, Math.round(x)));
   const zi = Math.max(0, Math.min(N - 1, Math.round(z)));
   return Math.max(SEA_LEVEL, world.height[zi * N + xi]) * HEIGHT_SCALE;
+}
+
+
+// ═════════════ 🏗️ 개발 프로젝트가 반영된 월드 ═════════════
+// 기본 지형(시드)은 그대로 두고, 재개발·신도시 공사 상태만 덧입혀서 새 월드를 만듦
+// 새로 생기는 집터는 "완공된 순서대로" 맨 뒤에 붙음 → 기존 집터 번호가 절대 안 바뀜
+
+const NEW_TOWN_NAMES = ['햇살', '미래', '푸름', '한울', '새봄', '은하', '나래', '온누리'];
+
+const effCache = new Map();
+export function projectKey(projects) {
+  return (projects ?? []).map((p) => `${p.type}:${p.x},${p.z},${p.r},${p.green ?? 0}:${p.done ? `d${p.doneSeq}` : 'w'}`).join('|');
+}
+
+export function getEffectiveWorld(seed, projects) {
+  const base = getWorld(seed);
+  if (!projects || projects.length === 0) return base;
+  const key = `${seed}#${projectKey(projects)}`;
+  if (!effCache.has(key)) {
+    if (effCache.size > 12) effCache.clear();
+    effCache.set(key, buildEffectiveWorld(base, projects));
+  }
+  return effCache.get(key);
+}
+
+function buildEffectiveWorld(base, projects) {
+  const N = base.size;
+  const idx = (x, z) => z * N + x;
+  const height = Float32Array.from(base.height);
+  const biome = Uint8Array.from(base.biome);
+  const lotAt = Int32Array.from(base.lotAt);
+  const lots = base.lots.slice();
+  const cities = base.cities.slice();
+  const isWater = (i) => biome[i] === BIOME.SEA || biome[i] === BIOME.DEEP_SEA || biome[i] === BIOME.RIVER;
+  const inArea = (p, x, z) => Math.hypot(x - p.x, z - p.z) <= p.r;
+  const each = (p, fn) => {
+    for (let z = Math.max(1, p.z - p.r); z <= Math.min(N - 2, p.z + p.r); z++)
+      for (let x = Math.max(1, p.x - p.r); x <= Math.min(N - 2, p.x + p.r); x++) if (inArea(p, x, z)) fn(x, z, idx(x, z));
+  };
+
+  // 1) 공사 중인 곳: 갈색 공사장 + 재개발 구역 집터는 막힘
+  for (const p of projects) {
+    if (p.done) continue;
+    each(p, (x, z, i) => {
+      if (isWater(i)) return;
+      if (p.type === 'newTown') {
+        if (lotAt[i] >= 0 || height[i] > 0.6) return;
+        biome[i] = BIOME.CONSTRUCTION;
+      } else if (lotAt[i] >= 0 && lots[lotAt[i]].zone === 'city') {
+        lots[lotAt[i]] = { ...lots[lotAt[i]], blocked: true };
+        biome[i] = BIOME.CONSTRUCTION;
+      }
+    });
+  }
+
+  // 2) 완공된 곳: 완공 순서대로 새 집터 추가
+  const doneList = projects.filter((p) => p.done).sort((a, b) => a.doneSeq - b.doneSeq);
+  for (const p of doneList) {
+    const rng = createRng((base.seed ^ 0xb11d) + p.x * 131 + p.z * 977 + p.doneSeq * 7);
+    if (p.type === 'newTown') {
+      const cityId = cities.length;
+      const baseE = Math.max(0.06, height[idx(p.x, p.z)]);
+      cities.push({ x: p.x, z: p.z, r: p.r, name: `${NEW_TOWN_NAMES[p.doneSeq % NEW_TOWN_NAMES.length]}신도시`, capital: false, newTown: true });
+      each(p, (x, z, i) => {
+        if (isWater(i) || lotAt[i] >= 0 || height[i] > 0.6) return;
+        const d = Math.hypot(x - p.x, z - p.z) / p.r;
+        const t = Math.min(1, (1 - d) * 2.2);
+        height[i] = height[i] * (1 - t) + baseE * t;
+        if ((x - p.x) % 5 === 0 || (z - p.z) % 5 === 0) {
+          biome[i] = BIOME.ROAD;
+          return;
+        }
+        if (rng.next() < (p.green ?? 0) / 100) {
+          biome[i] = BIOME.PARK;
+          return;
+        }
+        biome[i] = BIOME.CITY;
+        lotAt[i] = lots.length;
+        lots.push({ x, z, zone: 'city', cityId, desirability: (1 - d) * 0.7 + (base.waterDist[i] <= 3 ? 0.3 : 0) + rng.next() * 0.08 + 0.1 });
+      });
+    } else {
+      // 재개발: 구역 집터가 좋아지고, 골목길 일부를 집터로 바꿔서 더 촘촘해짐
+      each(p, (x, z, i) => {
+        if (lotAt[i] >= 0 && lots[lotAt[i]].zone === 'city') {
+          lots[lotAt[i]] = { ...lots[lotAt[i]], blocked: false, desirability: lots[lotAt[i]].desirability + 0.25, redeveloped: true };
+          biome[i] = BIOME.CITY;
+        } else if (biome[i] === BIOME.ROAD && (x + z) % 2 === 0 && !(x % 10 === 0 || z % 10 === 0)) {
+          biome[i] = BIOME.CITY;
+          lotAt[i] = lots.length;
+          lots.push({ x, z, zone: 'city', cityId: p.cityId ?? 0, desirability: 0.55 + rng.next() * 0.1, redeveloped: true });
+        }
+      });
+    }
+  }
+
+  // 공사장·신도시 자리의 나무는 베어짐
+  const trees = base.trees.filter((t) => !projects.some((p) => p.type === 'newTown' && Math.hypot(t.x - p.x, t.z - p.z) <= p.r));
+  return { ...base, height, biome, lotAt, lots, cities, trees, projectsKey: projectKey(projects) };
+}
+
+// 신도시 부지 찾기: 넓고 평평한 빈 땅, 기존 도시·다른 공사와 떨어진 곳
+export function findNewTownSite(world, projects, r) {
+  const N = world.size;
+  let best = null;
+  for (let z = r + 2; z < N - r - 2; z += 2) {
+    for (let x = r + 2; x < N - r - 2; x += 2) {
+      if (world.cities.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r + 3)) continue;
+      if ((projects ?? []).some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r + 3)) continue;
+      let good = 0;
+      let bad = 0;
+      for (let dz = -r; dz <= r; dz += 2) {
+        for (let dx = -r; dx <= r; dx += 2) {
+          if (Math.hypot(dx, dz) > r) continue;
+          const i = (z + dz) * N + (x + dx);
+          const b = world.biome[i];
+          const e = world.height[i];
+          if ([BIOME.PLAINS, BIOME.FARM, BIOME.BEACH, BIOME.FOREST, BIOME.HILLS].includes(b) && e < 0.45 && world.lotAt[i] < 0) good++;
+          else bad++;
+        }
+      }
+      const score = good - bad * 2 + (world.waterDist[z * N + x] < 8 ? 3 : 0);
+      if (good > bad * 3 && (!best || score > best.score)) best = { x, z, score };
+    }
+  }
+  return best;
 }

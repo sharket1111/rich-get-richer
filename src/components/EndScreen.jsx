@@ -32,7 +32,9 @@ export default function EndScreen({ game, onRestart, onNewWorld, onHome }) {
           </>
         ) : (
           <>
-            <div className="end-kicker">10년 임기 종료</div>
+            <div className="end-kicker">
+              {game.history.length - 1}년 임기 종료{game.status === 'retired' ? ' (무한 모드)' : ''} · 📜 기록에 저장됐어요
+            </div>
             <h2 id="end-title">
               최종 등급 <span className={`grade grade-${s.grade}`}>{s.grade}</span>
             </h2>
@@ -45,6 +47,7 @@ export default function EndScreen({ game, onRestart, onNewWorld, onHome }) {
           <Score label="민심" value={s.approvalPts} sub={`최종 지지율 ${formatPct(s.last.approval, 0)}`} />
           <Score label="나라 살림" value={s.debtPts} sub={`채무비율 ${formatPct(s.last.debtRatio, 0)}`} />
           <Score label="경제 성장" value={s.growthPts} sub={`연평균 ${formatPct(s.avgGrowth)}`} />
+          <Score label="환경" value={s.envPts} sub={`청결도 ${Math.round(s.last.env ?? 0)}`} />
         </div>
         <div className="end-total">
           종합 점수 <b>{s.total}</b>점

@@ -9,6 +9,8 @@ export const DEFAULT_SETTINGS = {
   shadows: true, // 그림자
   lowQuality: false, // 저사양 모드 (해상도 낮춤)
   yearSeconds: 40, // 1배속일 때 1년 길이(초)
+  dayNight: true, // 밤낮 변화
+  dayLength: 90, // 1배속일 때 하루 길이(초)
 };
 
 const KEY = 'rich-get-richer:settings';
