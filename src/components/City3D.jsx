@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { getWorld, BIOME, HEIGHT_SCALE, SEA_LEVEL, WORLD_SIZE, projectKey } from '../sim/world.js';
 import { worldOf } from '../sim/engine.js';
+import { setMusicMood } from '../audio.js';
 import { HOUSING_TIERS, SECTORS, housingTier, DISPLAY_LIMIT } from '../sim/sectors.js';
 import { citizenThought, thoughtContext } from '../sim/thoughts.js';
 import { POLICY_MAP } from '../sim/policies.js';
@@ -152,10 +153,25 @@ export default function City3D({ game, settings, speed = 1, paused = false }) {
             💭 생각
           </button>
         </div>
+        <div className="cam-pad" aria-label="카메라 버튼">
+          <button onClick={() => engineRef.current?.zoomBy(0.75)} aria-label="확대">
+            ➕
+          </button>
+          <button onClick={() => engineRef.current?.zoomBy(1.33)} aria-label="축소">
+            ➖
+          </button>
+          <button onClick={() => engineRef.current?.rotateBy(0.5)} aria-label="왼쪽으로 회전">
+            ↺
+          </button>
+          <button onClick={() => engineRef.current?.rotateBy(-0.5)} aria-label="오른쪽으로 회전">
+            ↻
+          </button>
+        </div>
         <div className="day-clock" ref={clockRef} aria-live="off">
           ☀️ 낮
         </div>
-        <div className="cam-help">🖱️ 왼쪽 드래그 이동 · 오른쪽 드래그 회전 · 휠 줌 · ⌨️ WASD 이동 · Q/E 회전</div>
+        <div className="cam-help cam-help-desktop">🖱️ 왼쪽 드래그 이동 · 오른쪽 드래그 회전 · 휠 줌 · ⌨️ WASD 이동 · Q/E 회전 · 건물에 마우스 올리기</div>
+        <div className="cam-help cam-help-touch">👆 한 손가락 이동 · ✌️ 두 손가락 확대·회전 · 건물을 톡 누르면 정보</div>
       </div>
 
       <div className="city-legend">
@@ -413,6 +429,20 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
   camera.position.copy(views.capital.pos);
   controls.target.copy(views.capital.target);
   controls.update();
+
+  // ➕➖↺↻ 버튼용 (폰에서 두 손가락이 불편할 때)
+  const zoomBy = (factor) => {
+    flight = null;
+    const offset = camera.position.clone().sub(controls.target);
+    const len = THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance);
+    camera.position.copy(controls.target).add(offset.setLength(len));
+  };
+  const rotateBy = (angle) => {
+    flight = null;
+    const offset = camera.position.clone().sub(controls.target);
+    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+    camera.position.copy(controls.target).add(offset);
+  };
 
   let flight = null;
   const flyTo = (name) => {
@@ -835,8 +865,22 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
   const pointer = new THREE.Vector2();
   let pointerDown = false;
   let lastPick = 0;
+  // 화면 좌표에 있는 건물 찾기 (마우스 올리기 + 📱 톡 누르기 둘 다 씀)
+  const pickAt = (clientX, clientY) => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(buildingMeshes, false);
+    if (hits.length && hits[0].instanceId != null) {
+      const type = PART_TYPES.find((t) => partMeshes[t] === hits[0].object);
+      const id = slotToCitizen[type]?.[hits[0].instanceId];
+      if (id != null) return { id, x: clientX - rect.left, y: clientY - rect.top };
+    }
+    return null;
+  };
+  let downAt = null;
   const onPointerMove = (e) => {
-    if (pointerDown) return;
+    if (pointerDown || e.pointerType === 'touch') return;
     const now = performance.now();
     if (now - lastPick < 50) return;
     lastPick = now;
@@ -854,14 +898,23 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
     }
     onHover(null);
   };
-  const onPointerDown = () => {
+  const onPointerDown = (e) => {
     pointerDown = true;
+    downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
     onHover(null);
   };
-  const onPointerUp = () => {
+  const onPointerUp = (e) => {
     pointerDown = false;
+    // 📱 거의 안 움직이고 짧게 눌렀으면 "톡" → 그 건물 정보 보여주기
+    if (downAt && e.pointerType === 'touch' && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 8 && performance.now() - downAt.t < 350) {
+      onHover(pickAt(e.clientX, e.clientY));
+    }
+    downAt = null;
   };
-  const onLeave = () => onHover(null);
+  // 폰에서는 손가락을 떼면 pointerleave가 바로 따라와서, 터치일 땐 정보창을 닫지 않음
+  const onLeave = (e) => {
+    if (e.pointerType !== 'touch') onHover(null);
+  };
   renderer.domElement.addEventListener('pointermove', onPointerMove);
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointerup', onPointerUp);
@@ -921,6 +974,7 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
     if (clockEl && full !== clockLabel) {
       clockLabel = full;
       clockEl.textContent = full;
+      setMusicMood(label.includes('밤') ? 'night' : 'day'); // 🎵 밤엔 잔잔한 음악
     }
   };
 
@@ -1002,6 +1056,8 @@ function createScene(mount, bubbleLayer, labelLayer, clockEl, world0, onHover) {
     setOptions,
     setWorld,
     flyTo,
+    zoomBy,
+    rotateBy,
     dispose() {
       cancelAnimationFrame(raf);
       ro.disconnect();

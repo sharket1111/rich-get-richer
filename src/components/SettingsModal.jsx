@@ -6,6 +6,8 @@ const SLIDERS = [
   { key: 'zoomSpeed', label: '🔍 줌 속도', min: 0.2, max: 3, step: 0.1, fmt: (v) => `${v.toFixed(1)}배` },
   { key: 'bubbleCount', label: '💭 생각풍선 개수', min: 0, max: 12, step: 1, fmt: (v) => (v === 0 ? '끔' : `최대 ${v}개`) },
   { key: 'yearSeconds', label: '⏱️ 1배속 1년 길이', min: 15, max: 120, step: 5, fmt: (v) => `${v}초` },
+  { key: 'musicVolume', label: '🎵 배경음악', min: 0, max: 1, step: 0.05, fmt: (v) => (v === 0 ? '끔' : `${Math.round(v * 100)}%`) },
+  { key: 'sfxVolume', label: '🔊 효과음', min: 0, max: 1, step: 0.05, fmt: (v) => (v === 0 ? '끔' : `${Math.round(v * 100)}%`) },
   { key: 'dayLength', label: '🌗 하루(밤낮) 길이', min: 30, max: 300, step: 10, fmt: (v) => `${v}초` },
 ];
 

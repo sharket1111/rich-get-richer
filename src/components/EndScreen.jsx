@@ -1,6 +1,7 @@
 import { finalScore } from '../sim/engine.js';
 import { formatPct } from '../sim/stats.js';
 import LineChart from './charts/LineChart.jsx';
+import { closestCountry } from '../sim/countries.js';
 
 const HEADLINES = {
   impeached: { emoji: '⚖️', title: '대통령 탄핵!', text: '지지율 20% 미만이 2년 연속 이어졌어요. 국민의 마음을 얻지 못하면 어떤 좋은 정책도 이어갈 수 없어요.' },
@@ -73,6 +74,14 @@ export default function EndScreen({ game, onRestart, onNewWorld, onHome }) {
             임기 동안 자산 불평등이 <b className={giniDiff < 0 ? 'good' : 'bad'}>{giniDiff < 0 ? '줄었어요' : '커졌어요'}</b> ({giniDiff > 0 ? '+' : ''}
             {giniDiff.toFixed(3)})
           </p>
+        </div>
+
+        <div className="end-country">
+          🌏 우리 나라의 소득 격차는 <b>{closestCountry('incomeGini', s.last.incomeGini).flag} {closestCountry('incomeGini', s.last.incomeGini).name}</b>, 나라 빚은{' '}
+          <b>
+            {closestCountry('debtRatio', s.last.debtRatio).flag} {closestCountry('debtRatio', s.last.debtRatio).name}
+          </b>
+          과(와) 비슷해요!
         </div>
 
         <div className="end-fact">

@@ -1,5 +1,5 @@
 // ☰ 게임 메뉴
-export default function GameMenu({ game, onSave, onLoad, onRetire, onHome, onClose }) {
+export default function GameMenu({ game, onSave, onLoad, onRetire, onHome, onClose, onAchievements, onTutorial }) {
   const infinite = !game.totalYears;
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="menu-title" onClick={onClose}>
@@ -11,6 +11,12 @@ export default function GameMenu({ game, onSave, onLoad, onRetire, onHome, onClo
           </button>
           <button className="menu-item" onClick={onLoad}>
             📂 불러오기 <small>저장한 나라 이어하기</small>
+          </button>
+          <button className="menu-item" onClick={onTutorial}>
+            🎓 튜토리얼 다시 보기 <small>게임 방법을 처음부터 다시 봐요</small>
+          </button>
+          <button className="menu-item" onClick={onAchievements}>
+            🏅 업적 <small>지금까지 달성한 업적 보기</small>
           </button>
           {infinite && (
             <button className="menu-item" onClick={onRetire}>

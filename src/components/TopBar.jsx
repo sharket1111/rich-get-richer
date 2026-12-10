@@ -4,7 +4,7 @@ import InfoTip from './InfoTip.jsx';
 
 const SPEEDS = [1, 2, 4];
 
-export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpeed, onSettings, onMenu }) {
+export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpeed, onSettings, onMenu, muted, onMute }) {
   const now = game.live ?? game.history[game.history.length - 1];
   const first = game.history[0];
   const total = game.totalYears;
@@ -94,6 +94,9 @@ export default function TopBar({ game, tab, onTab, paused, speed, onPause, onSpe
         </button>
         <button role="tab" aria-selected={tab === 'stats'} className={tab === 'stats' ? 'active' : ''} onClick={() => onTab('stats')}>
           📊 통계
+        </button>
+        <button className="settings-btn" onClick={onMute} title={muted ? '소리 켜기' : '소리 끄기'} aria-pressed={muted}>
+          {muted ? '🔇' : '🔊'}
         </button>
         <button className="settings-btn" onClick={onSettings} title="설정">
           ⚙️

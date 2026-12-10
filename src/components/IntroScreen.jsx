@@ -9,7 +9,7 @@ const TERMS = [
   { years: null, label: '♾️ 무한', sub: '원할 때까지' },
 ];
 
-export default function IntroScreen({ onStart, onLoad, onRecords, recordCount }) {
+export default function IntroScreen({ onStart, onLoad, onRecords, onAchievements, recordCount }) {
   const [seed, setSeed] = useState('');
   const [years, setYears] = useState(10);
   return (
@@ -115,6 +115,9 @@ export default function IntroScreen({ onStart, onLoad, onRecords, recordCount })
             </button>
             <button type="button" className="btn-ghost" onClick={onRecords}>
               📜 나의 나라 기록 {recordCount > 0 && <span className="count-badge">{recordCount}</span>}
+            </button>
+            <button type="button" className="btn-ghost" onClick={onAchievements}>
+              🏅 업적
             </button>
           </div>
         </form>

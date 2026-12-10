@@ -231,7 +231,7 @@ function findFreeLot(world, used, zone, tier, rng) {
 // 시행 중인 정책도 덱에 들어 있음 → 그 카드가 손패에 뜨면 수치를 바꿀 수 있음
 function drawHand(state, exclude = []) {
   const rng = createRng((state.seed ^ (state.year * 7919 + 101)) + state.rerolls * 104729);
-  const skip = new Set([...exclude, ...(state.repealedThisYear ?? [])]);
+  const skip = new Set([...exclude, ...(state.repealedThisYear ?? []), ...(state.rejectedThisYear ?? [])]);
   let deck = POLICIES.map((p) => p.id).filter((id) => !skip.has(id));
   if (deck.length < HAND_SIZE) deck = POLICIES.map((p) => p.id).filter((id) => !(state.repealedThisYear ?? []).includes(id));
   const hand = [];
@@ -251,10 +251,87 @@ function pushNews(state, emoji, text) {
 
 const PROJECT_MONTHS = { redevelopment: 12, newTown: 18 };
 
-// 손패에서 카드 내기 (수치 포함)
-export function playCard(state, id, params = defaultParams(id)) {
+// ═════════════ 🏛️ 국회·여론 ═════════════
+export const SEATS = 300;
+const PASS_LINE = 151; // 과반
+const AMEND_LINE = 130; // 130~150석이면 야당 요구로 수치를 낮춰서 통과
+
+// 📊 여론: 이 정책(이 수치)을 좋아하는 국민 비율
+export function policySupport(state, id, params = defaultParams(id)) {
+  const p = POLICY_MAP[id];
+  if (p.project) {
+    // 개발 사업은 집이 부족할수록 찬성이 많음
+    const occ = state.live?.occupancy ?? 0.5;
+    return clamp((id === 'newTown' ? 0.45 : 0.35) + Math.max(0, occ - 0.6) * 0.8 - (id === 'newTown' ? (68 - (state.env ?? 68)) / 200 : 0), 0.1, 0.9);
+  }
+  const main = p.params[0];
+  const k = params[main.key] / main.default;
+  const world = worldOf(state);
+  const ws = state.citizens.map((c) => c.wealth).sort((a, b) => b - a);
+  const richCut = ws[Math.floor(ws.length * 0.1)] ?? Infinity;
+  const incomes = state.citizens.map((c) => c.income).sort((a, b) => a - b);
+  const incomeCut = incomes[Math.floor(incomes.length * 0.3)] ?? 0;
+  let score = 0;
+  for (const c of state.citizens) {
+    const f = p.feel({ ...c, zone: world.lots[c.lot]?.zone }, { rich: c.wealth >= richCut, bottom30: c.income <= incomeCut }, k);
+    score += f > 1 ? 1 : f < -1.5 ? 0 : 0.5; // 살짝 아쉬운 정도는 중립
+  }
+  // 💸 돈이 많이 드는 정책일수록, 나라 빚이 많을수록 "세금 낭비" 반대
+  const debtRatio = (state.live ?? state.history[state.history.length - 1]).debtRatio;
+  const cost = estimateCost(state, id, params) ?? 0;
+  const waste = cost * 4 * (1 + Math.max(0, debtRatio - 0.6) * 2);
+  return clamp(score / Math.max(1, state.citizens.length) - waste, 0.02, 0.98);
+}
+
+// 🗳️ 예상 찬성 의석 (운 요소 빼고)
+export function expectedYes(state, id, params) {
+  const p = POLICY_MAP[id];
+  const approval = (state.live ?? state.history[state.history.length - 1]).approval;
+  const support = policySupport(state, id, params);
+  // 수치를 기본보다 너무 세게 잡으면 반대가 늘어남
+  const main = p.params[0];
+  const k = params[main.key] / main.default;
+  const extreme = Math.max(0, Math.abs(k - 1) - 0.5) * 0.1;
+  const share = 0.3 + 0.5 * approval + 0.4 * (support - 0.5) - extreme;
+  return { yes: Math.round(SEATS * clamp(share, 0.05, 0.95)), support };
+}
+
+// 실제 표결 (같은 시드·같은 상황이면 같은 결과)
+function holdVote(state, id, params) {
+  const { yes: expected, support } = expectedYes(state, id, params);
+  const rng = createRng((state.seed ^ 0x7075) + state.year * 977 + state.month * 31 + id.length * 7 + (state.voteSeq ?? 0) * 13);
+  const yes = clamp(Math.round(expected + rng.gaussian() * 12), 0, SEATS);
+  const result = yes >= PASS_LINE ? 'passed' : yes >= AMEND_LINE ? 'amended' : 'rejected';
+  let finalParams = params;
+  if (result === 'amended') {
+    // 야당 요구: 대표 수치를 기본값 쪽으로 절반 낮춤 (기본값이면 더 약하게)
+    const main = POLICY_MAP[id].params[0];
+    const v = params[main.key];
+    let next = v > main.default ? main.default + (v - main.default) * 0.5 : v - (main.default - main.min) * 0.25;
+    next = Math.max(main.min, Math.round(next / main.step) * main.step);
+    finalParams = { ...params, [main.key]: Number(next.toFixed(4)) };
+  }
+  return { id, yes, no: SEATS - yes, result, support, params: finalParams, asked: params };
+}
+
+function withVote(state, vote) {
+  const seq = (state.voteSeq ?? 0) + 1;
+  return { ...state, voteSeq: seq, lastVote: { ...vote, seq } };
+}
+
+// 손패에서 카드 내기 (수치 포함) → 국회 표결을 거침
+export function playCard(state, id, params = defaultParams(id), { skipVote = false } = {}) {
   if (!canAct(state) || !state.hand.includes(id) || state.changesLeft <= 0 || state.activePolicies.includes(id)) return state;
   params = { ...defaultParams(id), ...params };
+  if (!skipVote) {
+    const vote = holdVote(state, id, params);
+    if (vote.result === 'rejected') {
+      // 부결: 변경 기회는 쓰고, 카드는 버려짐
+      return withVote({ ...state, hand: state.hand.filter((h) => h !== id), changesLeft: state.changesLeft - 1, rejectedThisYear: [...(state.rejectedThisYear ?? []), id] }, vote);
+    }
+    params = vote.params;
+    state = withVote(state, vote);
+  }
   if (POLICY_MAP[id].project) return startProject(state, id, params);
   return {
     ...state,
@@ -372,8 +449,16 @@ export function canEditParams(state, id) {
   return canAct(state) && state.activePolicies.includes(id) && state.hand.includes(id) && state.changesLeft > 0;
 }
 
-export function updatePolicyParams(state, id, params) {
+export function updatePolicyParams(state, id, params, { skipVote = false } = {}) {
   if (!canEditParams(state, id)) return state;
+  if (!skipVote) {
+    const vote = holdVote(state, id, params);
+    if (vote.result === 'rejected') {
+      return withVote({ ...state, hand: state.hand.filter((h) => h !== id), changesLeft: state.changesLeft - 1 }, vote);
+    }
+    params = vote.params;
+    state = withVote(state, vote);
+  }
   return {
     ...state,
     hand: state.hand.filter((h) => h !== id),
@@ -801,6 +886,11 @@ function endYear(next, prev) {
     eventId: next.eventId,
     policies: [...next.activePolicies],
     policyParams: { ...next.policyParams },
+    enacted: (next.enactedThisYear ?? []).filter((x) => !String(x).startsWith('project:')),
+    repealed: [...(next.repealedThisYear ?? [])],
+    rejected: [...(next.rejectedThisYear ?? [])],
+    projectsStarted: (next.enactedThisYear ?? []).filter((x) => String(x).startsWith('project:')).length,
+    crowded: next.live?.crowded ?? 0,
     ...ys,
     sectorGrowth: next.sectorGrowth,
     houseGrowth: next.houseGrowth,
@@ -816,6 +906,7 @@ function endYear(next, prev) {
   state.modifiedThisYear = [];
   state.rerolls = 0;
   state.rerollsLeft = REROLLS_PER_YEAR;
+  state.rejectedThisYear = [];
   state.hand = state.status === 'playing' ? drawHand(state) : [];
   state.citizens = state.citizens.map((c) => (c.isNew ? { ...c, isNew: false } : c));
   if (state.status !== 'playing') return state;

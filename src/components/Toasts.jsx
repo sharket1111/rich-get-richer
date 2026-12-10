@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { sfx } from '../audio.js';
 
 // 🔔 알림: 공사 시작·완공 같은 소식이 오른쪽 위에 잠깐 떴다 사라짐
 export default function Toasts({ news }) {
@@ -9,6 +10,7 @@ export default function Toasts({ news }) {
     const fresh = news.filter((n) => n.id > seen.current);
     if (!fresh.length) return;
     seen.current = fresh[fresh.length - 1].id;
+    sfx('news');
     setItems((cur) => [...cur, ...fresh].slice(-4));
     fresh.forEach((n) => {
       setTimeout(() => setItems((cur) => cur.map((x) => (x.id === n.id ? { ...x, leaving: true } : x))), 4200);

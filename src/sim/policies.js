@@ -97,7 +97,7 @@ export const POLICIES = [
     ],
     pros: ['기본소득보다 훨씬 쌈', '빈곤 감소 효과 큼'],
     cons: ['못 받는 중산층은 불만'],
-    feel: (c, ctx, k) => (ctx.bottom30 ? 14 * Math.sqrt(k) : -2),
+    feel: (c, ctx, k) => (ctx.bottom30 ? 14 * Math.sqrt(k) : -1),
   },
   {
     id: 'youthJobs',

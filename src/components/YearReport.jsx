@@ -1,6 +1,8 @@
 import { EVENT_MAP } from '../sim/events.js';
 import { POLICY_MAP, formatParam } from '../sim/policies.js';
 import { formatMoney, formatPct } from '../sim/stats.js';
+import { useMemo } from 'react';
+import { makeNewspaper } from '../sim/newspaper.js';
 
 // 1년이 끝난 뒤 보여주는 결과 보고서
 export default function YearReport({ report, nextEventId, onClose }) {
@@ -37,6 +39,7 @@ export default function YearReport({ report, nextEventId, onClose }) {
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-title">
       <div className="modal report">
+        <Newspaper report={report} />
         <div className="report-kicker">
           {ev.emoji} {report.year}년 · {ev.title}
         </div>
@@ -94,5 +97,39 @@ export default function YearReport({ report, nextEventId, onClose }) {
         </button>
       </div>
     </div>
+  );
+}
+
+// 📰 부익부일보 1면
+function Newspaper({ report }) {
+  const paper = useMemo(() => makeNewspaper(report), [report]);
+  return (
+    <article className="paper" aria-label="신문 1면">
+      <header className="paper-head">
+        <span className="paper-mast">{paper.masthead}</span>
+        <span className="paper-date">{paper.date} · 제{report.year - 2026}호</span>
+      </header>
+      <div className="paper-main">
+        <span className="paper-tag">{paper.main.tag}</span>
+        <h3>{paper.main.head}</h3>
+        <p>{paper.main.sub}</p>
+      </div>
+      <div className="paper-cols">
+        {paper.side.map((st) => (
+          <div key={st.head} className="paper-side">
+            <span className="paper-tag">{st.tag}</span>
+            <b>{st.head}</b>
+            <p>{st.sub}</p>
+          </div>
+        ))}
+        <div className="paper-poll">
+          <span className="paper-tag">여론조사</span>
+          <b>대통령 지지율 {Math.round(paper.poll.approval * 100)}%</b>
+          <p>
+            {paper.poll.delta >= 0 ? '▲' : '▼'} {Math.abs(paper.poll.delta * 100).toFixed(1)}%p · {paper.poll.comment}
+          </p>
+        </div>
+      </div>
+    </article>
   );
 }

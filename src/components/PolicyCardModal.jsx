@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import PolicyCard from './PolicyCard.jsx';
 import { POLICY_MAP, defaultParams, formatParam } from '../sim/policies.js';
-import { canEditParams, estimateCost } from '../sim/engine.js';
+import { canEditParams, estimateCost, expectedYes } from '../sim/engine.js';
 
 // 카드 상세: 수치 슬라이더 + 시행 / 수정 / 폐지
 export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRepeal, onClose }) {
@@ -54,6 +54,8 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
                 </label>
               ))}
             </div>
+
+            <VotePreview game={game} id={id} params={params} />
 
             <div className="card-cost">
               {p.project ? (
@@ -116,6 +118,26 @@ export default function PolicyCardModal({ game, id, from, onPlay, onUpdate, onRe
         {isActive && inHand && game.changesLeft <= 0 && <p className="muted small center">이번 해 변경 횟수를 다 써서 수치를 바꿀 수 없어요.</p>}
         {from === 'hand' && !isActive && <p className="muted small center">💡 손패에 남은 카드는 해가 바뀌면 버려지고 새로 6장을 뽑아요.</p>}
       </div>
+    </div>
+  );
+}
+
+// 📊 여론 + 🏛️ 예상 의석 미리보기
+function VotePreview({ game, id, params }) {
+  const { yes, support } = expectedYes(game, id, params);
+  const verdict = yes >= 165 ? ['good', '무난히 통과할 듯'] : yes >= 151 ? ['warn', '아슬아슬하게 통과할 듯'] : yes >= 130 ? ['warn', '수치가 깎여서 통과될 수도'] : ['bad', '부결될 가능성이 높아요'];
+  return (
+    <div className="vote-preview">
+      <div>
+        📊 여론 <b>{Math.round(support * 100)}%</b> 찬성
+        <span className="vote-bar">
+          <i style={{ width: `${support * 100}%` }} />
+        </span>
+      </div>
+      <div>
+        🏛️ 예상 찬성 <b>약 {yes}석</b> / 300석 <span className={`verdict ${verdict[0]}`}>→ {verdict[1]}</span>
+      </div>
+      <small className="muted">지지율이 높을수록, 국민이 좋아할수록, 돈이 덜 들수록, 수치가 무난할수록 잘 통과돼요. (운도 조금 있어요)</small>
     </div>
   );
 }

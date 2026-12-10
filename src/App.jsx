@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createGame, advanceMonth, playCard, repealPolicy, updatePolicyParams, rerollHand, retireGame, eventIntensity } from './sim/engine.js';
 import { addRecord, listRecords } from './storage.js';
 import { useSettings } from './settings.js';
+import { sfx, unlockAudio, setAudioSettings } from './audio.js';
 import IntroScreen from './components/IntroScreen.jsx';
 import TopBar from './components/TopBar.jsx';
 import City3D from './components/City3D.jsx';
@@ -19,6 +20,11 @@ import SaveSlotsModal from './components/SaveSlotsModal.jsx';
 import RecordsScreen from './components/RecordsScreen.jsx';
 import Toasts from './components/Toasts.jsx';
 import ProjectsPanel from './components/ProjectsPanel.jsx';
+import VoteModal from './components/VoteModal.jsx';
+import Tutorial, { tutorialSeen } from './components/Tutorial.jsx';
+import { AchievementsModal, AchievementPopup } from './components/Achievements.jsx';
+import { checkAchievements } from './sim/achievements.js';
+import { finalScore } from './sim/engine.js';
 
 // 전시용: 아무도 안 만지고 이 시간이 지나면 처음 화면으로 돌아감
 const IDLE_RESET_MS = 3 * 60 * 1000;
@@ -27,6 +33,11 @@ export const SPEEDS = [1, 2, 4];
 export default function App() {
   const [screen, setScreen] = useState('intro'); // intro | game | records
   const [showMenu, setShowMenu] = useState(false);
+  const [voteShown, setVoteShown] = useState(0); // 마지막으로 보여준 표결 번호
+  const [showAch, setShowAch] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [achQueue, setAchQueue] = useState([]);
+  const dropAch = useCallback((id) => setAchQueue((q) => q.filter((a) => a.id !== id)), []);
   const [slotMode, setSlotMode] = useState(null); // 'save' | 'load' | null
   const recorded = useRef(new Set());
   const [game, setGame] = useState(null);
@@ -41,6 +52,7 @@ export default function App() {
 
   const begin = (g) => {
     lastYear.current = g.year;
+    setVoteShown(g.lastVote?.seq ?? 0);
     setGame(g);
     setShowMenu(false);
     setSlotMode(null);
@@ -54,12 +66,14 @@ export default function App() {
   const start = (seedInput = '', years = 10) => {
     const g = createGame(seedInput, { years });
     begin({ ...g, uid: `${g.seed}-${Date.now()}` });
+    if (!tutorialSeen()) setShowTutorial(true); // 처음 하는 사람에게만 자동으로
   };
   const loadState = (state) => begin({ ...state, uid: state.uid ?? `${state.seed}-${Date.now()}` });
 
   const ended = game?.status !== 'playing';
   // 창이 열려 있으면 시간이 멈춤
-  const modalOpen = showReport || !!openCard || showSettings || showMenu || !!slotMode;
+  const voteOpen = !!game?.lastVote && game.lastVote.seq > voteShown;
+  const modalOpen = showReport || !!openCard || showSettings || showMenu || !!slotMode || voteOpen || showTutorial;
   const running = screen === 'game' && game && !paused && !modalOpen && !ended;
 
   // ⏱️ 실시간 진행: 1달씩
@@ -97,6 +111,39 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [screen]);
 
+  // 🔊 소리: 설정 반영 + 첫 클릭 때 오디오 깨우기
+  useEffect(() => {
+    setAudioSettings({ muted: settings.muted, sfxVolume: settings.sfxVolume, musicVolume: settings.musicVolume });
+  }, [settings.muted, settings.sfxVolume, settings.musicVolume]);
+  useEffect(() => {
+    const wake = () => unlockAudio();
+    window.addEventListener('pointerdown', wake, { once: true });
+    window.addEventListener('keydown', wake, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('keydown', wake);
+    };
+  }, []);
+  // 효과음: 연말 보고서
+  useEffect(() => {
+    if (showReport && game?.lastReport) sfx(game.lastReport.after.approval >= game.lastReport.before.approval ? 'fanfare' : 'bad');
+  }, [showReport]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 효과음: 새 손패 (해가 바뀌거나 다시 뽑기)
+  const handKey = game ? `${game.year}-${game.rerolls}` : '';
+  useEffect(() => {
+    if (handKey) sfx('deal');
+  }, [handKey]);
+
+  // 🏅 업적 확인 (매달)
+  useEffect(() => {
+    if (!game || screen !== 'game') return;
+    const fresh = checkAchievements(game, game.status !== 'playing' ? finalScore(game) : null);
+    if (fresh.length) {
+      setAchQueue((q) => [...q, ...fresh]);
+      sfx('achievement');
+    }
+  }, [game, screen]);
+
   // 🏁 나라 운영이 끝나면 기록에 남김 (한 판에 한 번)
   useEffect(() => {
     if (!game || game.status === 'playing' || recorded.current.has(game.uid)) return;
@@ -111,7 +158,8 @@ export default function App() {
   if (screen === 'intro' || !game)
     return (
       <>
-        <IntroScreen onStart={start} onLoad={() => setSlotMode('load')} onRecords={() => setScreen('records')} recordCount={listRecords().length} />
+        <IntroScreen onStart={start} onLoad={() => setSlotMode('load')} onRecords={() => setScreen('records')} onAchievements={() => setShowAch(true)} recordCount={listRecords().length} />
+        {showAch && <AchievementsModal onClose={() => setShowAch(false)} />}
         {slotMode === 'load' && <SaveSlotsModal mode="load" onLoaded={loadState} onClose={() => setSlotMode(null)} />}
       </>
     );
@@ -131,8 +179,12 @@ export default function App() {
         }}
         onSettings={() => setShowSettings(true)}
         onMenu={() => setShowMenu(true)}
+        muted={settings.muted}
+        onMute={() => setSettings({ ...settings, muted: !settings.muted })}
       />
       <Toasts news={game.news ?? []} />
+      <AchievementPopup items={achQueue} onDone={dropAch} />
+      {showAch && <AchievementsModal onClose={() => setShowAch(false)} />}
       <main className="layout">
         <section className="main-view">
           {/* 3D 도시는 탭을 바꿔도 다시 만들지 않도록 숨기기만 함 */}
@@ -148,12 +200,12 @@ export default function App() {
         <aside className="sidebar">
           <EventCard eventId={game.eventId} year={game.year} totalYears={game.totalYears} intensity={eventIntensity(game)} />
           <VoicePanel game={game} />
-          <ActivePolicies game={game} onOpen={(id, from) => setOpenCard({ id, from })} />
+          <ActivePolicies game={game} onOpen={(id, from) => { sfx('open'); setOpenCard({ id, from }); }} />
           <ProjectsPanel game={game} />
         </aside>
       </main>
 
-      {!ended && <CardHand game={game} onOpen={(id, from) => setOpenCard({ id, from })} onReroll={() => setGame((g) => rerollHand(g))} />}
+      {!ended && <CardHand game={game} onOpen={(id, from) => { sfx('open'); setOpenCard({ id, from }); }} onReroll={() => setGame((g) => rerollHand(g))} />}
 
       {openCard && (
         <PolicyCardModal
@@ -163,6 +215,7 @@ export default function App() {
           from={openCard.from}
           onClose={() => setOpenCard(null)}
           onPlay={(id, params) => {
+            sfx('play');
             setGame((g) => playCard(g, id, params));
             setOpenCard(null);
           }}
@@ -176,6 +229,8 @@ export default function App() {
           }}
         />
       )}
+      {showTutorial && <Tutorial onClose={() => setShowTutorial(false)} />}
+      {voteOpen && <VoteModal key={game.lastVote.seq} vote={game.lastVote} onClose={() => setVoteShown(game.lastVote.seq)} />}
       {showSettings && <SettingsModal settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
       {showMenu && (
         <GameMenu
@@ -184,6 +239,14 @@ export default function App() {
           onSave={() => {
             setShowMenu(false);
             setSlotMode('save');
+          }}
+          onAchievements={() => {
+            setShowMenu(false);
+            setShowAch(true);
+          }}
+          onTutorial={() => {
+            setShowMenu(false);
+            setShowTutorial(true);
           }}
           onLoad={() => {
             setShowMenu(false);

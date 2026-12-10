@@ -4,6 +4,7 @@ import BarChart from './charts/BarChart.jsx';
 import { SECTORS } from '../sim/sectors.js';
 import { formatMoney, formatPct } from '../sim/stats.js';
 import InfoTip from './InfoTip.jsx';
+import CountryCompare from './CountryCompare.jsx';
 
 const pct0 = (v) => `${Math.round(v * 100)}%`;
 
@@ -78,6 +79,7 @@ export default function StatsPanel({ game }) {
 
       {view === 'charts' ? (
         <div className="chart-grid">
+          <CountryCompare now={now} />
           <ChartCard title="불평등 지수 (지니계수)" info="wealthGini" note="낮을수록 평등해요">
             <LineChart
               labels={years}

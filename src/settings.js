@@ -11,14 +11,21 @@ export const DEFAULT_SETTINGS = {
   yearSeconds: 40, // 1배속일 때 1년 길이(초)
   dayNight: true, // 밤낮 변화
   dayLength: 90, // 1배속일 때 하루 길이(초)
+  muted: false, // 🔇 음소거
+  sfxVolume: 0.7, // 효과음 크기
+  musicVolume: 0.4, // 배경음악 크기
 };
 
 const KEY = 'rich-get-richer:settings';
 
+// 📱 폰·태블릿이면 처음부터 가볍게
+const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+const TOUCH_DEFAULTS = isTouch ? { lowQuality: true, shadows: false, bubbleCount: 4 } : {};
+
 export function useSettings() {
   const [settings, setSettings] = useState(() => {
     try {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+      return { ...DEFAULT_SETTINGS, ...TOUCH_DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
     } catch {
       return DEFAULT_SETTINGS;
     }
